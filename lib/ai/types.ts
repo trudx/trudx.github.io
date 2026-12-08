@@ -1,3 +1,6 @@
+//* Types Imports
+import type { ChatVisual } from "./visuals.ts";
+
 export type AiProviderId = "openrouter" | "openai" | "gemini" | "deepseek";
 
 export type AiSettings = {
@@ -45,6 +48,7 @@ export type ChatEntry = {
   role: "user" | "assistant";
   content: string;
   activities?: ToolActivity[];
+  visuals?: ChatVisual[];
   error?: boolean;
   /** Só existe na sessão atual; o histórico salvo guarda apenas `imageCount`. */
   images?: string[];

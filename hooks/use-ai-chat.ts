@@ -20,6 +20,7 @@ import { createInternalMcp, MCP_TOOLS } from "@/lib/ai/mcp";
 import { connectCustomMcpServers } from "@/lib/ai/custom-mcp-client";
 import { isJsonObject } from "@/lib/ai/custom-mcp-config";
 import { HttpError } from "@/lib/http";
+import { parseChatVisual, VISUAL_TOOLS } from "@/lib/ai/visuals";
 import { runAiTurn } from "@/lib/ai/agent";
 import {
   deleteAiChat,
@@ -184,15 +185,50 @@ export function useAiChat() {
       } catch (error) {
         if (abort.signal.aborted) throw error;
         if (!(error instanceof HttpError && error.code === "PGRST205"))
-          log({ level: "warn", source: "ai.tool", message: "Não foi possível carregar os MCPs personalizados." });
+          log({
+            level: "warn",
+            source: "ai.tool",
+            message: "Não foi possível carregar os MCPs personalizados.",
+          });
       }
       await runAiTurn({
         settings,
         messages: history.current,
-        tools: [...MCP_TOOLS, ...(custom?.tools ?? [])],
+        tools: [...MCP_TOOLS, ...VISUAL_TOOLS, ...(custom?.tools ?? [])],
         dispatch: async (request) => {
-          if (isJsonObject(request) && request.method === "tools/call" && isJsonObject(request.params)) {
+          if (
+            isJsonObject(request) &&
+            request.method === "tools/call" &&
+            isJsonObject(request.params)
+          ) {
             const { name, arguments: args } = request.params;
+            if (name === "render_chart" || name === "render_table") {
+              const visual = parseChatVisual(name, args);
+              if (visual && mounted.current && !abort.signal.aborted) {
+                setEntries((current) =>
+                  current.map((entry) =>
+                    entry.id === assistantId
+                      ? { ...entry, visuals: [...(entry.visuals ?? []), visual] }
+                      : entry,
+                  ),
+                );
+              }
+              return {
+                jsonrpc: "2.0",
+                id: request.id,
+                result: {
+                  isError: !visual,
+                  content: [
+                    {
+                      type: "text",
+                      text: visual
+                        ? "Visualização exibida no chat."
+                        : "Dados inválidos para a visualização. Confira o formato e tente novamente.",
+                    },
+                  ],
+                },
+              };
+            }
             if (typeof name === "string" && isJsonObject(args)) {
               const call = custom?.call(name, args);
               if (call) return { jsonrpc: "2.0", id: request.id, result: await call };

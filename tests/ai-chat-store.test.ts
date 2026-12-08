@@ -17,12 +17,53 @@ import {
   saveAiChat,
 } from "../lib/ai/chat-store.ts";
 import { withLocalStorage } from "./helpers/local-storage.ts";
+import { chatVisualToMarkdown, parseChatVisual } from "../lib/ai/visuals.ts";
 
 function entry(content: string, role: "user" | "assistant" = "user"): ChatEntry {
   return { id: crypto.randomUUID(), role, content };
 }
 
 describe("últimas três conversas", () => {
+  it("restaura gráficos salvos e exporta seus dados em Markdown", async () => {
+    await withLocalStorage(() => {
+      const chart = parseChatVisual("render_chart", {
+        title: "Despesas",
+        kind: "bar",
+        unit: "BRL",
+        points: [{ label: "Mercado | feira", value: 34.5 }],
+      });
+      assert.ok(chart);
+      saveAiChat("user", {
+        ...newAiChat(),
+        entries: [{ ...entry("", "assistant"), visuals: [chart] }],
+      });
+      const [message] = restoreChatEntries(readAiChats("user")[0].entries);
+      assert.deepEqual(message.visuals, [chart]);
+      assert.equal(message.error, undefined);
+      assert.ok(chatVisualToMarkdown(chart).includes("| Mercado \\| feira | 34.5 |"));
+    });
+  });
+
+  it("recusa tabelas desalinhadas e gráficos de proporção com dados inválidos", () => {
+    assert.equal(
+      parseChatVisual("render_table", {
+        title: "Tarefas",
+        columns: ["Próxima", "Prazo"],
+        rows: [["Revisar"]],
+      }),
+      null,
+    );
+    assert.equal(
+      parseChatVisual("render_chart", {
+        title: "Despesas",
+        unit: "BRL",
+        kind: "pie",
+        points: [{ label: "Estorno", value: -10 }],
+      }),
+      null,
+    );
+  });
+
   it("persiste três por conta e remove a mais antiga quando chega uma quarta", async () => {
     await withLocalStorage((values) => {
       const ids: string[] = [];

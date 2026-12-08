@@ -6,6 +6,7 @@ import type { AiMessage, ChatEntry } from "./types.ts";
 
 //* Utils Imports
 import { redactDiagnostic } from "../browser-logs.ts";
+import { chatVisualSchema } from "./visuals.ts";
 
 export const MAX_SAVED_CHATS = 3;
 export const MAX_CHAT_ENTRIES = 40;
@@ -19,7 +20,8 @@ const activitySchema = z.object({
 const entrySchema = z.object({
   id: z.string().max(200),
   role: z.enum(["user", "assistant"]),
-  content: z.string().max(4000),
+  content: z.string().max(12000),
+  visuals: z.array(chatVisualSchema).max(12).optional(),
   activities: z.array(activitySchema).max(12).optional(),
   error: z.boolean().optional(),
   imageCount: z.number().int().min(0).max(10).optional(),
@@ -85,7 +87,8 @@ export function restoreChatEntries(entries: ChatEntry[]): ChatEntry[] {
   return entries.map((entry) => {
     const interrupted =
       entry.role === "assistant" &&
-      (!entry.content || entry.activities?.some((activity) => activity.status === "running"));
+      ((!entry.content && !entry.visuals?.length) ||
+        entry.activities?.some((activity) => activity.status === "running"));
     return {
       ...entry,
       content: interrupted
@@ -142,7 +145,26 @@ export function saveAiChat(userId: string, chat: SavedAiChat) {
   if (!chat.entries.length) return;
   const entries = chat.entries.slice(-MAX_CHAT_ENTRIES).map((entry) => ({
     ...entry,
-    content: redactDiagnostic(entry.content),
+    content: redactDiagnostic(entry.content).slice(0, 12000),
+    visuals: entry.visuals?.slice(-12).map((visual) => {
+      const title = redactDiagnostic(visual.title).slice(0, 120);
+      return visual.type === "chart"
+        ? {
+            ...visual,
+            title,
+            unit: redactDiagnostic(visual.unit).slice(0, 24),
+            points: visual.points.map((point) => ({
+              ...point,
+              label: redactDiagnostic(point.label).slice(0, 80),
+            })),
+          }
+        : {
+            ...visual,
+            title,
+            columns: visual.columns.map((column) => redactDiagnostic(column).slice(0, 60)),
+            rows: visual.rows.map((row) => row.map((cell) => redactDiagnostic(cell).slice(0, 160))),
+          };
+    }),
     activities: entry.activities?.slice(-12).map((activity) => ({
       ...activity,
       detail: activity.detail ? redactDiagnostic(activity.detail).slice(0, 400) : undefined,

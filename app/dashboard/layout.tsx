@@ -15,9 +15,8 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <aside className="w-full border-b bg-card px-4 py-3 lg:min-h-screen lg:w-60 lg:shrink-0 lg:border-r lg:border-b-0 lg:px-2 lg:py-0">
             <DashboardSidebar />
           </aside>
-          <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">{children}</main>
+          <AiChat>{children}</AiChat>
         </div>
-        <AiChat />
       </AiProvider>
     </DashboardAuthGuard>
   );

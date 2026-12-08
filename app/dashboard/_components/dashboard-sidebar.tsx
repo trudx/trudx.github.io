@@ -11,6 +11,7 @@ import { ThemeToggle } from "./theme-toggle";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bot,
   CalendarDays,
   HeartPulse,
   KanbanSquare,
@@ -30,6 +31,7 @@ import { cn } from "@/lib/utils";
 
 const navigation = [
   { href: "/dashboard", label: "Visão geral", icon: LayoutDashboard },
+  { href: "/dashboard/assistant", label: "Assistente", icon: Bot },
   { href: "/dashboard/clients", label: "Clientes", icon: UsersRound },
   { href: "/dashboard/tasks", label: "Tarefas", icon: KanbanSquare },
   { href: "/dashboard/financeiro", label: "Financeiro", icon: Wallet },
@@ -43,10 +45,16 @@ const navigation = [
 // seleção em bloco suave — denso, sem competir com o conteúdo.
 export function DashboardSidebar() {
   const pathname = usePathname();
+  const assistantPage = pathname.replace(/\/$/, "") === "/dashboard/assistant";
   const { logout, isLoading } = useLogout();
 
   return (
-    <div className="flex min-h-0 flex-col gap-4 lg:sticky lg:top-0 lg:h-dvh lg:py-3">
+    <div
+      className={cn(
+        "flex min-h-0 flex-col gap-4 lg:sticky lg:top-0 lg:h-dvh lg:py-3",
+        assistantPage && "gap-2 lg:gap-4",
+      )}
+    >
       <Link
         href="/dashboard"
         className="flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-muted"
@@ -88,7 +96,7 @@ export function DashboardSidebar() {
         })}
       </nav>
 
-      <div className="mt-auto space-y-1 border-t pt-3">
+      <div className={cn("mt-auto space-y-1 border-t pt-3", assistantPage && "hidden lg:block")}>
         <ThemeToggle />
 
         <div className="flex items-center gap-2 rounded-md px-2 py-1.5">
