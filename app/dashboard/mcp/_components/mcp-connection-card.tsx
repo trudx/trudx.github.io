@@ -59,7 +59,7 @@ function buildOtherSnippets(endpoint: string, token: string): McpSnippetData[] {
   return [
     {
       id: "url",
-      title: "Claude.ai, ChatGPT e conectores que só aceitam URL",
+      title: "Conectores que aceitam token na URL",
       description:
         "Cadastre como conector MCP personalizado, sem OAuth. O token vai na própria URL: não compartilhe esse link.",
       code: `${endpoint}?token=${token}`,

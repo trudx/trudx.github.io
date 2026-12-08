@@ -17,7 +17,7 @@ export function useLogin() {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
 
-  async function login(credentials: LoginCredentials) {
+  async function login(credentials: LoginCredentials, authorizationId?: string) {
     setIsLoading(true);
 
     try {
@@ -47,7 +47,11 @@ export function useLogin() {
       toast.success("Login realizado", {
         description: "Você será direcionado para a sua área.",
       });
-      router.push("/dashboard");
+      router.push(
+        authorizationId
+          ? `/oauth/consent?authorization_id=${encodeURIComponent(authorizationId)}`
+          : "/dashboard",
+      );
       router.refresh();
     } catch (error) {
       toast.error("Não foi possível entrar", {

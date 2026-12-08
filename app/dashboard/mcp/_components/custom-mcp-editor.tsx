@@ -180,6 +180,7 @@ export function CustomMcpEditor({ server, onClose, onSave }: CustomMcpEditorProp
                 <Label htmlFor="custom-mcp-headers">Cabeçalhos em JSON</Label>
                 <Textarea
                   id="custom-mcp-headers"
+                  aria-describedby="custom-mcp-headers-help"
                   value={headers}
                   onChange={(event) => {
                     setHeaders(event.target.value);
@@ -189,6 +190,9 @@ export function CustomMcpEditor({ server, onClose, onSave }: CustomMcpEditorProp
                   spellCheck={false}
                   autoComplete="off"
                 />
+                <p id="custom-mcp-headers-help" className="text-xs text-muted-foreground">
+                  Use os cabeçalhos fornecidos pelo serviço, como Authorization com um token de acesso.
+                </p>
               </div>
             </details>
             <Button

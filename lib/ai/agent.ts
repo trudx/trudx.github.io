@@ -4,9 +4,6 @@ import { requestAi } from "../../services/ai-service.ts";
 //* Types Imports
 import type { AiMessage, AiSettings, McpTool, ToolActivity } from "./types.ts";
 
-const MAX_ROUNDS = 16;
-const MAX_CALLS = 48;
-
 export function assistantInstructions(now = new Date()) {
   return `Você é o assistente do Trudx, em português do Brasil. Ajude a organizar trabalho, agenda, clientes e finanças.
 Data e hora local: ${now.toLocaleString("pt-BR")}. Fuso: ${Intl.DateTimeFormat().resolvedOptions().timeZone}.
@@ -58,12 +55,11 @@ export async function runAiTurn({
   onText: (text: string) => void;
   request?: typeof requestAi;
 }) {
-  let calls = 0;
   let currentRound = 0;
   const turnId = crypto.randomUUID();
   const instructions = assistantInstructions();
   try {
-    for (let round = 0; round < MAX_ROUNDS; round++) {
+    for (let round = 0; ; round++) {
       currentRound = round;
       signal.throwIfAborted();
       await assertSession();
@@ -74,15 +70,9 @@ export async function runAiTurn({
       if (response.content) onText(response.content);
       if (!response.tool_calls?.length) return;
 
-      if (response.tool_calls.length > 20)
-        throw new Error("O modelo pediu ações demais de uma vez. Divida o pedido.");
       for (const call of response.tool_calls) {
         const activityId = `${turnId}:${round}:${call.id}`;
         signal.throwIfAborted();
-        if (++calls > MAX_CALLS)
-          throw new Error(
-            "Limite de ações desta mensagem atingido. Confira as ações realizadas e continue com outro pedido.",
-          );
         await assertSession();
         onActivity({ id: activityId, name: call.function.name, status: "running" });
         let result: Record<string, unknown>;
@@ -125,9 +115,6 @@ export async function runAiTurn({
         });
       }
     }
-    throw new Error(
-      "Limite de etapas desta mensagem atingido. Confira as ações realizadas e continue com outro pedido.",
-    );
   } finally {
     // Mantém o histórico válido se houver cancelamento entre chamadas do mesmo turno.
     const lastAssistantIndex = messages.findLastIndex((message) => message.role === "assistant");

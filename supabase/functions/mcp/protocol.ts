@@ -46,7 +46,7 @@ export type RpcOutcome = {
   initialized: boolean;
 };
 
-export type RpcContext = { store: TaskStore; today: string };
+export type RpcContext = { store: TaskStore; today: string; oauthScope?: string };
 
 export const RPC_ERRORS = {
   parse: -32700,
@@ -158,7 +158,14 @@ export async function handleRpcMessage(raw: unknown, context: RpcContext): Promi
       return { response: { jsonrpc: "2.0", id, result: {} }, log, initialized: false };
 
     case "tools/list": {
-      const tools = listTools();
+      const tools = listTools().map((tool) =>
+        context.oauthScope
+          ? {
+              ...tool,
+              _meta: { securitySchemes: [{ type: "oauth2", scopes: [context.oauthScope] }] },
+            }
+          : tool,
+      );
       log.result = { tools: tools.map((tool) => tool.name) };
       return { response: { jsonrpc: "2.0", id, result: { tools } }, log, initialized: false };
     }

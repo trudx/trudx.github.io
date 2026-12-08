@@ -19,12 +19,62 @@ import {
   SERVER_INSTRUCTIONS,
 } from "../supabase/functions/mcp/protocol.ts";
 import { todayIn } from "../supabase/functions/mcp/tools.ts";
+import {
+  MCP_OAUTH_ROLE,
+  MCP_OAUTH_SCOPE,
+  MCP_TASK_PERMISSION,
+  mcpOAuthConfig,
+  mcpOAuthUser,
+} from "../supabase/functions/mcp/oauth.ts";
 
 const COLUMN_TODO = "11111111-1111-4111-8111-111111111111";
 const COLUMN_DONE = "22222222-2222-4222-8222-222222222222";
 const FLAG = "33333333-3333-4333-8333-333333333333";
 const CLIENT = "44444444-4444-4444-8444-444444444444";
 const TODAY = "2026-11-21";
+
+describe("OAuth do MCP remoto", () => {
+  const config = mcpOAuthConfig("https://trudx.example/", CLIENT);
+  const claims = {
+    iss: config.issuer,
+    aud: config.resource,
+    sub: CLIENT,
+    client_id: config.clientId,
+    role: MCP_OAUTH_ROLE,
+    mcp_permission: MCP_TASK_PERMISSION,
+    is_anonymous: false,
+    exp: Math.floor(Date.now() / 1000) + 60,
+  };
+
+  it("aceita claims verificados do cliente dedicado e vinculados ao recurso", () => {
+    assert.equal(mcpOAuthUser(claims, config), CLIENT);
+  });
+
+  it("rejeita usuário anônimo, sessão comum, token expirado e audiência ou cliente incorreto", () => {
+    for (const override of [
+      { is_anonymous: true },
+      { role: "authenticated" },
+      { exp: 0 },
+      { aud: "authenticated" },
+      { client_id: FLAG },
+      { mcp_permission: undefined },
+      { iss: "https://other.example/auth/v1" },
+    ]) {
+      assert.equal(mcpOAuthUser({ ...claims, ...override }, config), null);
+    }
+  });
+
+  it("publica a exigência OAuth no catálogo dedicado", async () => {
+    const outcome = await handleRpcMessage(
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      { store: createMemoryStore().store, today: TODAY, oauthScope: MCP_OAUTH_SCOPE },
+    );
+    assert.match(
+      JSON.stringify(outcome.response),
+      /"_meta":\{"securitySchemes":\[\{"type":"oauth2","scopes":\["openid"\]/,
+    );
+  });
+});
 
 function createMemoryStore() {
   const columns: ColumnRow[] = [

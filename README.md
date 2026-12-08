@@ -40,12 +40,50 @@ Modelos consultados em 21/10/2026 nas documentações de [OpenAI](https://develo
 
 A aba **MCP / IA** (`/dashboard/mcp`) conecta IAs externas às tarefas da conta por um servidor MCP remoto (Streamable HTTP, sem estado), publicado como Edge Function do Supabase em `supabase/functions/mcp`. O front continua estático: a IA fala direto com a função.
 
-- **Token**: um por conta, gerado no painel e salvo em `mcp_tokens`. "Gerar novo token" substitui o atual, que para de valer na hora; "Revogar acesso" apaga o token. Clientes com header enviam `Authorization: Bearer <token>`; conectores que só aceitam URL (claude.ai, ChatGPT) usam `?token=<token>`.
+- **Token**: um por conta, gerado no painel e salvo em `mcp_tokens`. "Gerar novo token" substitui o atual, que para de valer na hora; "Revogar acesso" apaga o token. Clientes com header enviam `Authorization: Bearer <token>`. Conectores compatíveis com token na URL aceitam `?token=<token>`.
 - **Identificação da IA**: o `initialize` entrega instruções fixas, e toda ferramenta exige o argumento `ia` (`claude`, `chatgpt`, `gemini`...) e aceita `modelo`. O nome do cliente MCP informado no `initialize` também é registrado e serve de reserva quando a IA não se identifica.
 - **Ferramentas**: `contexto_tarefas` (colunas, flags, clientes e data de hoje), `listar_tarefas`, `ver_tarefa`, `criar_tarefa`, `editar_tarefa` (inclusive mover de coluna e trocar flags) e `excluir_tarefa` (exige `confirmado=true`). Schemas estritos; colunas, clientes e flags são validados contra a conta.
 - **Log**: cada requisição JSON-RPC vai para `mcp_logs` com IA, modelo, cliente MCP, sessão, ferramenta, argumentos, resposta, status, duração, IP e user agent. A aba mostra o resumo por IA, filtros, o detalhe de cada chamada e permite apagar o histórico. Logs com mais de 90 dias são removidos a cada nova conexão.
 
 A função usa a chave secreta do projeto e filtra `user_id` em todas as consultas. Para ativar, rode [`supabase/sql/mcp-tarefas.sql`](supabase/sql/mcp-tarefas.sql) no SQL Editor e publique a função com `supabase functions deploy mcp` (`verify_jwt = false` já está em `supabase/config.toml`, porque a autenticação é pelo token do MCP).
+
+### ChatGPT com OAuth
+
+A aba **IAs tradicionais** apresenta a conexão do ChatGPT. Ela usa o endpoint
+`https://<projeto>.supabase.co/functions/v1/mcp/oauth`. As integrações com token
+continuam em `/functions/v1/mcp`.
+
+1. No Supabase, confirme que o Auth bloqueia alteração de conta com tokens de
+   clientes OAuth (GoTrue 2.198.0 ou posterior) e usa assinatura JWT assimétrica.
+   Ative o servidor OAuth 2.1, configure a Site URL do Trudx e use
+   `/oauth/consent` como Authorization Path.
+2. Registre um cliente OAuth confidencial dedicado no Supabase, com
+   `client_secret_basic` e a URL de retorno exibida pelo ChatGPT. Mantenha o
+   registro dinâmico desativado se este for o único cliente. Use os endpoints
+   e o emissor do documento de descoberta do Supabase Auth. O escopo solicitado
+   pelo conector é `openid`.
+3. Aplique [`supabase/sql/mcp-oauth.sql`](supabase/sql/mcp-oauth.sql) e cadastre
+   o ID e a URL exata do recurso. Se o projeto já usa um Custom Access Token Hook,
+   integre a regra do MCP ao hook existente antes de prosseguir.
+
+   ```sql
+   insert into mcp_private.oauth_clients (client_id, resource)
+   values ('<id-do-cliente-oauth>', 'https://<projeto>.supabase.co/functions/v1/mcp/oauth');
+   ```
+
+4. Selecione `mcp_private.access_token_hook` como Custom Access Token Hook no
+   Supabase. O hook associa esse cliente ao recurso e emite um papel exclusivo
+   sem acesso direto via Data API. Configure `MCP_OAUTH_CLIENT_ID` nos secrets
+   da Edge Function, publique a função e gere a versão estática do front com o
+   mesmo ID em `NEXT_PUBLIC_MCP_OAUTH_CLIENT_ID`. No GitHub Pages, configure o ID
+   como variável do repositório no GitHub Actions. Insira o client secret apenas
+   na configuração do conector do ChatGPT.
+5. Na conexão de teste, confira a descoberta e o desafio HTTP 401, autorize uma
+   conta de teste e verifique a listagem de tarefas dessa conta. Teste também
+   login e renovação do token, recusa de consentimento, acesso à Data API com o
+   token OAuth e o endpoint legado. Para remover o acesso do ChatGPT, revogue a
+   autorização OAuth no Supabase. O token de acesso emitido expira no prazo
+   configurado para o JWT.
 
 ## Rotas
 

@@ -19,6 +19,18 @@ const settings: AiSettings = {
 };
 
 describe("diagnóstico das chamadas de IA", () => {
+  it("repete uma resposta HTTP 200 vazia do DeepSeek e aproveita o texto recebido", async () => {
+    let attempts = 0;
+    const response = await requestAi(settings, [], [], "", new AbortController().signal, async () => {
+      attempts++;
+      return attempts === 1
+        ? new Response("\n\n")
+        : Response.json({ choices: [{ message: { content: "OK" } }] });
+    });
+    assert.equal(response.content, "OK");
+    assert.equal(attempts, 2);
+  });
+
   it("distingue falha de transporte e não inventa status HTTP nem atribui a CORS sem prova", async () => {
     await assert.rejects(
       requestAi(settings, [], [], "", new AbortController().signal, async () => {

@@ -197,6 +197,29 @@ export async function requestAi(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<AiMessage> {
+  try {
+    return await requestAiOnce(settings, messages, tools, instructions, signal, fetcher);
+  } catch (error) {
+    if (
+      settings.provider !== "deepseek" ||
+      signal.aborted ||
+      !(error instanceof AiRequestError) ||
+      error.kind !== "invalid-response" ||
+      error.status !== 200
+    )
+      throw error;
+    return requestAiOnce(settings, messages, tools, instructions, signal, fetcher);
+  }
+}
+
+async function requestAiOnce(
+  settings: AiSettings,
+  messages: AiMessage[],
+  tools: McpTool[],
+  instructions: string,
+  signal: AbortSignal,
+  fetcher: typeof fetch,
+): Promise<AiMessage> {
   settings = { ...settings, token: settings.token.trim(), model: settings.model.trim() };
   if (!settings.token.trim() || !settings.model.trim())
     throw new Error("Salve o token e o modelo em Configurações → Assistente IA.");
@@ -277,8 +300,10 @@ export async function requestAi(
       contentType: response.headers.get("content-type"),
     };
     let data: unknown;
+    let responseBody: string | undefined;
     try {
-      data = await response.json();
+      responseBody = await response.text();
+      data = JSON.parse(responseBody);
     } catch (error) {
       if (signal.aborted) throw error;
       if (requestController.signal.aborted) {
@@ -296,9 +321,15 @@ export async function requestAi(
         });
         throw failure;
       }
+      const detail =
+        responseBody === undefined
+          ? "a leitura do corpo foi interrompida"
+          : responseBody.trim()
+            ? "o corpo recebido não contém JSON válido"
+            : "o corpo chegou vazio";
       const failure = new AiRequestError(
         response.ok ? "invalid-response" : "http",
-        `${provider.name} respondeu HTTP ${response.status}, mas a resposta não é JSON válido ou foi interrompida. Abra os logs. Diagnóstico: ${diagnosticId}.`,
+        `${provider.name} respondeu HTTP ${response.status}, mas ${detail}. Abra os logs. Diagnóstico: ${diagnosticId}.`,
         diagnosticId,
         response.status,
       );
@@ -306,22 +337,27 @@ export async function requestAi(
         level: "error",
         source: "ai.response",
         message: failure.message,
-        details: { ...responseInfo, error: redactDiagnostic(error, [settings.token]) },
+        details: {
+          ...responseInfo,
+          error: responseBody === undefined ? redactDiagnostic(error, [settings.token]) : undefined,
+        },
       });
       throw failure;
     }
     if (!response.ok || object(data).error) {
       const detail = object(object(data).error).message;
       const message =
-        response.status === 401
-          ? "Token inválido. Confira a chave do provedor."
-          : response.status === 403
-            ? "O provedor negou acesso. Confira as permissões do token, modelo e região da conta."
-            : response.status === 402
-              ? "A conta do provedor está sem créditos. Confira o saldo da API."
-              : response.status === 429
-                ? "O provedor atingiu o limite de uso ou de créditos. Confira sua conta e tente novamente."
-                : "O provedor recusou a solicitação.";
+        response.ok
+          ? "O provedor informou um erro ao gerar a resposta."
+          : response.status === 401
+            ? "Token inválido. Confira a chave do provedor."
+            : response.status === 403
+              ? "O provedor negou acesso. Confira as permissões do token, modelo e região da conta."
+              : response.status === 402
+                ? "A conta do provedor está sem créditos. Confira o saldo da API."
+                : response.status === 429
+                  ? "O provedor atingiu o limite de uso ou de créditos. Confira sua conta e tente novamente."
+                  : "O provedor recusou a solicitação.";
       const safeDetail =
         typeof detail === "string" ? redactDiagnostic(detail, [settings.token]).slice(0, 700) : "";
       const failure = new AiRequestError(

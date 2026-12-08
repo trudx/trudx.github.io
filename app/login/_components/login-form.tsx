@@ -48,7 +48,8 @@ export function LoginForm() {
       localStorage.removeItem(REMEMBER_LOGIN_KEY);
     }
 
-    void login({ email, password });
+    const authorizationId = new URLSearchParams(window.location.search).get("authorization_id");
+    void login({ email, password }, authorizationId ?? undefined);
   }
 
   return (

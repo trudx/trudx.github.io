@@ -9,6 +9,11 @@ import type { RpcLog } from "./protocol.ts";
 import { handleRpcMessage, inferAgentFromClient, normalizeAgent, RPC_ERRORS } from "./protocol.ts";
 import { createSupabaseTaskStore } from "./store.ts";
 import { todayIn } from "./tools.ts";
+import { MCP_OAUTH_SCOPE, mcpOAuthConfig, mcpOAuthUser } from "./oauth.ts";
+
+const oauthClientId = Deno.env.get("MCP_OAUTH_CLIENT_ID");
+const projectUrl = Deno.env.get("SUPABASE_URL");
+const oauth = oauthClientId && projectUrl ? mcpOAuthConfig(projectUrl, oauthClientId) : null;
 
 const TOKEN_PATTERN = /^trudx_[0-9a-f]{64}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,7 +27,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
   "Access-Control-Allow-Headers":
     "authorization, content-type, accept, mcp-session-id, mcp-protocol-version, x-ia, x-client-info, apikey",
-  "Access-Control-Expose-Headers": "mcp-session-id",
+  "Access-Control-Expose-Headers": "mcp-session-id, www-authenticate",
 };
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -38,7 +43,7 @@ function rpcError(code: number, message: string, status: number) {
 
 /**
  * Header `Authorization: Bearer` quando o cliente permite (Claude Code, Cursor...). Conectores que
- * só aceitam uma URL (claude.ai, ChatGPT) mandam o token em `?token=`.
+ * só aceitam uma URL podem mandar o token em `?token=`.
  */
 function readToken(request: Request, url: URL) {
   const header = request.headers.get("authorization") ?? "";
@@ -119,23 +124,45 @@ function toLogRow(log: RpcLog, meta: RequestMeta, durationMs: number) {
   };
 }
 
-async function handlePost(request: Request, url: URL) {
-  const token = readToken(request, url);
-  if (!token)
-    return rpcError(
-      RPC_ERRORS.invalidRequest,
-      "Token ausente ou inválido. Gere um no painel do trudx.",
-      401,
-    );
-
+async function handlePost(request: Request, url: URL, useOAuth: boolean) {
   const db = createAdminClient();
-  const userId = await findUserId(db, token);
-  if (!userId)
-    return rpcError(
-      RPC_ERRORS.invalidRequest,
-      "Token revogado ou inexistente. Gere um novo no painel do trudx.",
-      401,
-    );
+  let userId: string | null;
+  if (useOAuth && oauth) {
+    const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    const { data } = token ? await db.auth.getClaims(token) : { data: null };
+    userId = data ? mcpOAuthUser(data.claims, oauth) : null;
+    if (!userId) {
+      const challenge = `Bearer resource_metadata="${oauth.metadata}", scope="${MCP_OAUTH_SCOPE}"`;
+      return json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: RPC_ERRORS.invalidRequest,
+            message: "Autorize o acesso ao MCP de tarefas.",
+          },
+        },
+        401,
+        { "WWW-Authenticate": challenge, "Cache-Control": "no-store" },
+      );
+    }
+  } else {
+    const token = readToken(request, url);
+    if (!token)
+      return rpcError(
+        RPC_ERRORS.invalidRequest,
+        "Token ausente ou inválido. Gere um no painel do trudx.",
+        401,
+      );
+
+    userId = await findUserId(db, token);
+    if (!userId)
+      return rpcError(
+        RPC_ERRORS.invalidRequest,
+        "Token revogado ou inexistente. Gere um novo no painel do trudx.",
+        401,
+      );
+  }
 
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > MAX_BODY_BYTES)
@@ -162,7 +189,11 @@ async function handlePost(request: Request, url: URL) {
     userAgent: request.headers.get("user-agent"),
   };
 
-  const context = { store: createSupabaseTaskStore(db, userId), today: todayIn() };
+  const context = {
+    store: createSupabaseTaskStore(db, userId),
+    today: todayIn(),
+    oauthScope: useOAuth ? MCP_OAUTH_SCOPE : undefined,
+  };
   const messages = Array.isArray(body) ? body : [body];
   const responses: unknown[] = [];
   const logRows: ReturnType<typeof toLogRow>[] = [];
@@ -206,6 +237,19 @@ const mcpServer = {
 
     if (request.method === "OPTIONS")
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    if (url.pathname.endsWith("/mcp/.well-known/oauth-protected-resource")) {
+      if (!oauth) return json({ error: "OAuth indisponível." }, 404);
+      if (request.method !== "GET")
+        return json({ error: "Use GET." }, 405, { Allow: "GET, OPTIONS" });
+      return json({
+        resource: oauth.resource,
+        authorization_servers: [oauth.issuer],
+        scopes_supported: [MCP_OAUTH_SCOPE],
+        bearer_methods_supported: ["header"],
+      });
+    }
+    const useOAuth = url.pathname.endsWith("/mcp/oauth");
+    if (useOAuth && !oauth) return json({ error: "OAuth indisponível." }, 404);
     // Servidor sem estado: não abre stream SSE nem guarda sessão para encerrar.
     if (request.method !== "POST")
       return json({ error: "Use POST com JSON-RPC (MCP Streamable HTTP)." }, 405, {
@@ -213,7 +257,7 @@ const mcpServer = {
       });
 
     try {
-      return await handlePost(request, url);
+      return await handlePost(request, url, useOAuth);
     } catch (error) {
       console.error("MCP request failed", {
         message: error instanceof Error ? error.message : "unknown error",

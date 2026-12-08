@@ -95,9 +95,9 @@ export function CustomMcpPanel() {
     <section className="grid gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">MCPs personalizados</h2>
-          <p className="mt-1 text-muted-foreground">
-            Conecte servidores MCP remotos e habilite ferramentas para o chat do Trudx.
+          <h2 className="text-lg font-semibold">Servidores de terceiros</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Escolha quais ferramentas externas o chat do Trudx pode usar.
           </p>
         </div>
         <Button type="button" onClick={() => setEditing(null)} disabled={!account || isRemoving}>

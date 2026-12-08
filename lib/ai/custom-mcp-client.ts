@@ -4,7 +4,6 @@ import type { McpTool } from "./types.ts";
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const MAX_RESPONSE_BYTES = 1024 * 1024;
-const MAX_TOOLS = 100;
 
 function parseResponse(text: string): unknown {
   try {
@@ -94,6 +93,12 @@ function openMcpSession(config: CustomMcpConfig, signal?: AbortSignal) {
     }
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
+      if (response.status === 401)
+        throw new Error(
+          "O servidor exige autenticação ou recusou o token. Confira os cabeçalhos HTTP. Se o serviço exige login pelo navegador (OAuth), use um cliente que ofereça esse fluxo.",
+        );
+      if (response.status === 403)
+        throw new Error("O servidor negou acesso. Confira as permissões do token ou da conta no serviço.");
       throw new Error(`O servidor MCP retornou HTTP ${response.status}.`);
     }
     if (id === undefined) {
@@ -127,8 +132,9 @@ function openMcpSession(config: CustomMcpConfig, signal?: AbortSignal) {
     await send("notifications/initialized", discoverySignal, undefined, true);
 
     const tools = new Map<string, McpTool>();
+    const seenCursors = new Set<string>();
     let cursor: string | undefined;
-    for (let page = 0; page < 10; page++) {
+    while (true) {
       const result = await send("tools/list", discoverySignal, cursor ? { cursor } : undefined);
       if (!Array.isArray(result.tools)) throw new Error("O servidor não retornou ferramentas válidas.");
       for (const tool of result.tools) {
@@ -145,12 +151,12 @@ function openMcpSession(config: CustomMcpConfig, signal?: AbortSignal) {
             description: typeof tool.description === "string" ? tool.description.slice(0, 1000) : "",
             inputSchema: tool.inputSchema,
           });
-        if (tools.size >= MAX_TOOLS) return [...tools.values()];
       }
       if (typeof result.nextCursor !== "string" || !result.nextCursor) return [...tools.values()];
       cursor = result.nextCursor;
+      if (seenCursors.has(cursor)) throw new Error("O servidor MCP repetiu o cursor de ferramentas.");
+      seenCursors.add(cursor);
     }
-    return [...tools.values()];
   }
 
   const urlSecrets = [...new URL(url).searchParams.values()];

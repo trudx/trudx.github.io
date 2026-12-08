@@ -158,11 +158,16 @@ describe("ciclo do assistente", () => {
     assert.match(state.messages.at(-1)?.content ?? "", /false/);
   });
 
-  it("limita sequências intermináveis de chamadas", async () => {
+  it("conclui turnos acima dos antigos limites de chamadas e rodadas", async () => {
     const state = setup();
     let round = 0;
-    state.options.request = async () => toolResponse([`call${round++}`]);
-    await assert.rejects(runAiTurn(state.options), /Limite de etapas/);
-    assert.equal(state.requests.length, 16);
+    state.options.request = async () => {
+      const current = round++;
+      if (current === 17) return { role: "assistant", content: "Concluído" };
+      return toolResponse(Array.from({ length: 21 }, (_, index) => `call-${current}-${index}`));
+    };
+    await runAiTurn(state.options);
+    assert.equal(state.requests.length, 17 * 21);
+    assert.equal(state.messages.at(-1)?.content, "Concluído");
   });
 });
