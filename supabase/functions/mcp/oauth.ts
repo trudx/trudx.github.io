@@ -2,14 +2,16 @@ export const MCP_OAUTH_SCOPE = "openid";
 export const MCP_OAUTH_ROLE = "trudx_mcp_oauth";
 export const MCP_TASK_PERMISSION = "tasks:manage";
 
-export function mcpOAuthConfig(projectUrl: string, clientId: string) {
+export function mcpOAuthConfig(projectUrl: string, clientId: string, publicResource?: string) {
   const origin = new URL(projectUrl).origin;
   const endpoint = `${origin}/functions/v1/mcp`;
   return {
     clientId,
     issuer: `${origin}/auth/v1`,
-    resource: `${endpoint}/oauth`,
-    metadata: `${endpoint}/.well-known/oauth-protected-resource`,
+    resource: publicResource ?? `${endpoint}/oauth`,
+    metadata: publicResource
+      ? new URL("/.well-known/oauth-protected-resource", publicResource).href
+      : `${endpoint}/.well-known/oauth-protected-resource`,
   };
 }
 

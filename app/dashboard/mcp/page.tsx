@@ -80,11 +80,27 @@ export default function McpPage() {
 
 function TraditionalMcpPanel() {
   const endpoint = `${getMcpEndpoint(env.NEXT_PUBLIC_SUPABASE_URL)}/oauth`;
+  const pluginUrl = process.env.NEXT_PUBLIC_CHATGPT_PLUGIN_URL;
 
   return (
     <section aria-labelledby="chatgpt-mcp" className="space-y-4 rounded-lg border bg-card p-4">
       <h2 id="chatgpt-mcp" className="text-lg font-semibold">ChatGPT</h2>
-      {process.env.NEXT_PUBLIC_MCP_OAUTH_CLIENT_ID ? (
+      {pluginUrl ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Instale o plugin no ChatGPT e entre na sua conta do Trudx para autorizar o acesso
+            às tarefas.
+          </p>
+          <a
+            href={pluginUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            Abrir plugin no ChatGPT
+          </a>
+        </>
+      ) : process.env.NEXT_PUBLIC_MCP_OAUTH_CLIENT_ID ? (
         <>
           <p className="text-sm text-muted-foreground">
             No ChatGPT, adicione um servidor MCP personalizado com a URL abaixo. Selecione OAuth

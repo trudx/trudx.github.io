@@ -322,7 +322,11 @@ export function listTools() {
       title: definitions[name].title,
       description: definitions[name].description,
       inputSchema,
-      annotations: { title: definitions[name].title, ...definitions[name].annotations },
+      annotations: {
+        title: definitions[name].title,
+        openWorldHint: false,
+        ...definitions[name].annotations,
+      },
     };
   });
 }

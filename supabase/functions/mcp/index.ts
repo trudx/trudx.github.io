@@ -13,7 +13,10 @@ import { MCP_OAUTH_SCOPE, mcpOAuthConfig, mcpOAuthUser } from "./oauth.ts";
 
 const oauthClientId = Deno.env.get("MCP_OAUTH_CLIENT_ID");
 const projectUrl = Deno.env.get("SUPABASE_URL");
-const oauth = oauthClientId && projectUrl ? mcpOAuthConfig(projectUrl, oauthClientId) : null;
+const oauth =
+  oauthClientId && projectUrl
+    ? mcpOAuthConfig(projectUrl, oauthClientId, Deno.env.get("MCP_OAUTH_RESOURCE_URL"))
+    : null;
 
 const TOKEN_PATTERN = /^trudx_[0-9a-f]{64}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
