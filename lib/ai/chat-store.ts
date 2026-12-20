@@ -35,6 +35,16 @@ const entrySchema = z.object({
   imageCount: z.number().int().min(0).max(10).optional(),
   documentNames: z.array(z.string().max(180)).max(4).optional(),
   contextTrimmed: z.boolean().optional(),
+  sources: z
+    .array(
+      z.object({
+        url: z.string().max(2048),
+        title: z.string().max(200),
+        snippet: z.string().max(400).optional(),
+      }),
+    )
+    .max(20)
+    .optional(),
   usage: z
     .object({
       input: z.number().nonnegative(),

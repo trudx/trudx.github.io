@@ -171,6 +171,7 @@ export function useAiChat() {
     images: string[] = [],
     documents: ChatDocument[] = [],
     reasoningEffort: AiReasoningEffort = "low",
+    webSearch = false,
   ) {
     if (
       controller.current ||
@@ -252,7 +253,7 @@ export function useAiChat() {
           });
       }
       await runAiTurn({
-        settings: { ...settings, reasoningEffort, promptCacheKey: chatId },
+        settings: { ...settings, reasoningEffort, promptCacheKey: chatId, webSearch },
         messages: history.current,
         tools: [...MCP_TOOLS, ...VISUAL_TOOLS, ...(custom?.tools ?? [])],
         dispatch: async (request) => {
@@ -300,6 +301,26 @@ export function useAiChat() {
         assertSession: async () => {
           if ((await getAuthenticatedUserId()) !== userId)
             throw new Error("Sua conta mudou. Abra uma nova conversa.");
+        },
+        onSources: (sources) => {
+          if (mounted.current)
+            setEntries((current) =>
+              current.map((entry) =>
+                entry.id === assistantId
+                  ? {
+                      ...entry,
+                      sources: [
+                        ...new Map(
+                          [...(entry.sources ?? []), ...sources].map((source) => [
+                            source.url,
+                            source,
+                          ]),
+                        ).values(),
+                      ].slice(0, 20),
+                    }
+                  : entry,
+              ),
+            );
         },
         onContextTrimmed: () => updateAssistant(assistantId, { contextTrimmed: true }),
         onUsage: (usage) => {

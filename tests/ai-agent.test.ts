@@ -184,7 +184,7 @@ describe("ciclo do assistente", () => {
     assert.match(state.messages.at(-1)?.content ?? "", /false/);
   });
 
-  it("conclui turnos acima dos antigos limites de chamadas e rodadas", async () => {
+  it("interrompe excesso de chamadas para controlar o consumo", async () => {
     const state = setup();
     let round = 0;
     state.options.request = async () => {
@@ -192,8 +192,41 @@ describe("ciclo do assistente", () => {
       if (current === 17) return { role: "assistant", content: "Concluído" };
       return toolResponse(Array.from({ length: 21 }, (_, index) => `call-${current}-${index}`));
     };
+    await assert.rejects(runAiTurn(state.options), /Limite de dados/);
+    assert.equal(state.requests.length, 20);
+    assert.equal(state.messages.filter((message) => message.role === "tool").length, 21);
+  });
+  it("limita resultados grandes sem enviar dados truncados como se fossem completos", async () => {
+    const state = setup();
+    let round = 0;
+    state.options.dispatch = async () => ({
+      result: { content: [{ type: "text", text: "x".repeat(20000) }] },
+    });
+    state.options.request = async (_settings, messages) => {
+      if (round++ === 0) return toolResponse();
+      assert.match(messages.at(-1)?.content ?? "", /Resultado grande demais/);
+      assert.doesNotMatch(messages.at(-1)?.content ?? "", /x{100}/);
+      return { role: "assistant", content: "Informe um período menor." };
+    };
     await runAiTurn(state.options);
-    assert.equal(state.requests.length, 17 * 21);
-    assert.equal(state.messages.at(-1)?.content, "Concluído");
+  });
+
+  it("interrompe novas rodadas quando o consumo informado atinge o limite", async () => {
+    const state = setup();
+    state.options.request = async (
+      _settings,
+      _messages,
+      _tools,
+      _instructions,
+      _signal,
+      _fetcher,
+      _onText,
+      onUsage,
+    ) => {
+      onUsage?.({ input: 99000, output: 1000 });
+      return toolResponse();
+    };
+    await assert.rejects(runAiTurn(state.options), /100 mil tokens/);
+    assert.equal(state.requests.length, 1);
   });
 });

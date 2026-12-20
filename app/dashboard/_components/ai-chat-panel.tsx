@@ -21,6 +21,7 @@ import {
   Bot,
   ChevronDown,
   History,
+  Globe,
   Maximize2,
   Mic,
   MicOff,
@@ -46,6 +47,7 @@ import type { AiProviderId, AiReasoningEffort } from "@/lib/ai/types";
 import type { ChatDocument } from "@/lib/ai/documents";
 
 //* Utils Imports
+import { supportsWebSearch } from "@/lib/ai/web-search";
 import { AI_PROVIDERS, modelAcceptsImages, modelName, switchAiProvider } from "@/lib/ai/models";
 import {
   ACCEPTED_IMAGE_TYPES,
@@ -85,6 +87,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
+  const [webSearch, setWebSearch] = useState(false);
   const speech = useSpeechInput(
     (text) =>
       setInput((current) =>
@@ -209,7 +212,14 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     setImages([]);
     setDocuments([]);
     setNotice(null);
-    const accepted = await send(content, attached, attachedDocuments, reasoning);
+    const accepted = await send(
+      content,
+      attached,
+      attachedDocuments,
+      reasoning,
+      webSearch && supportsWebSearch(settings.provider),
+    );
+    if (accepted) setWebSearch(false);
     if (!accepted) {
       setInput(content);
       setImages(attached);
@@ -655,6 +665,11 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           <label htmlFor="ai-chat-input" className="sr-only">
             Mensagem para o assistente
           </label>
+          {webSearch && supportsWebSearch(settings.provider) && (
+            <p className="text-xs text-muted-foreground">
+              A busca pode gerar cobrança adicional e enviar a consulta ao serviço de pesquisa.
+            </p>
+          )}
           {notice && (
             <p role="alert" className="text-xs leading-5 text-destructive">
               {notice}
@@ -749,6 +764,22 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               title="Anexar imagem ou até 4 documentos PDF, TXT, OFX ou XML de até 5 MB cada"
             >
               <Paperclip className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant={webSearch && supportsWebSearch(settings.provider) ? "outline" : "ghost"}
+              disabled={!ready || isRunning || !supportsWebSearch(settings.provider)}
+              onClick={() => setWebSearch((current) => !current)}
+              aria-label="Buscar na web"
+              aria-pressed={webSearch && supportsWebSearch(settings.provider)}
+              title={
+                supportsWebSearch(settings.provider)
+                  ? "Buscar na web (pode gerar cobrança)"
+                  : "Busca indisponível para este provedor"
+              }
+            >
+              <Globe className="size-4" />
             </Button>
             <Button
               type="button"

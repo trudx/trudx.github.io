@@ -21,6 +21,7 @@ export async function readAiStream(
   let completed: unknown;
   let finishReason: unknown;
   let usage: unknown;
+  const searchMetadata: unknown[] = [];
   const calls = new Map<number, JsonObject>();
   const extras: JsonObject = {};
 
@@ -37,6 +38,13 @@ export async function readAiStream(
     }
     const payload = object(JSON.parse(data));
     if (payload.usage) usage = payload.usage;
+    for (const key of [
+      "venice_parameters",
+      "search_results",
+      "annotations",
+      "web_search_citations",
+    ])
+      if (payload[key]) searchMetadata.push({ [key]: payload[key] });
     if (
       payload.error ||
       payload.type === "error" ||
@@ -72,6 +80,7 @@ export async function readAiStream(
       ];
     }
     if (delta.extra_content) extras.extra_content = delta.extra_content;
+    if (delta.annotations) searchMetadata.push({ annotations: delta.annotations });
     if (Array.isArray(delta.tool_calls)) {
       for (const value of delta.tool_calls) {
         const part = object(value);
@@ -116,6 +125,7 @@ export async function readAiStream(
   }
   return {
     ...(usage ? { usage } : {}),
+    search_results: searchMetadata,
     choices: [
       {
         finish_reason: finishReason,

@@ -11,6 +11,7 @@ import {
 import { AiRequestError, describeAiTransportFailure } from "../lib/ai/request-error.ts";
 import { aiRequestEndpoint } from "../lib/ai/transport.ts";
 import { readAiStream } from "../lib/ai/stream.ts";
+import { extractWebSources } from "../lib/ai/web-search.ts";
 import { parseAiUsage } from "../lib/ai/usage.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -70,6 +71,7 @@ export function toChatMessage(message: AiMessage): JsonObject {
   const copy: JsonObject = { ...message };
   delete copy.responseItems;
   delete copy.images;
+  delete copy.sources;
   const images = message.images;
   if (message.role !== "user" || !images?.length) return copy;
   return {
@@ -93,13 +95,16 @@ export function buildAiRequest(
       store: false,
       instructions,
       input: toResponsesInput(messages),
-      tools: tools.map((tool) => ({
-        type: "function",
-        name: tool.name,
-        description: tool.description,
-        parameters: compatibleParameters(tool, settings),
-        strict: false,
-      })),
+      tools: [
+        ...(settings.webSearch ? [{ type: "web_search" }] : []),
+        ...tools.map((tool) => ({
+          type: "function",
+          name: tool.name,
+          description: tool.description,
+          parameters: compatibleParameters(tool, settings),
+          strict: false,
+        })),
+      ],
       parallel_tool_calls: false,
       max_output_tokens: 8192,
       include: ["reasoning.encrypted_content"],
@@ -108,14 +113,28 @@ export function buildAiRequest(
   return {
     model: settings.model,
     messages: [{ role: "system", content: instructions }, ...messages.map(toChatMessage)],
-    tools: tools.map((tool) => ({
-      type: "function",
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: compatibleParameters(tool, settings),
-      },
-    })),
+    tools: [
+      ...(settings.webSearch && settings.provider === "openrouter"
+        ? [{ type: "openrouter:web_search" }]
+        : []),
+      ...tools.map((tool) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: compatibleParameters(tool, settings),
+        },
+      })),
+    ],
+    ...(settings.webSearch && settings.provider === "venice"
+      ? {
+          venice_parameters: {
+            enable_web_search: "auto",
+            enable_web_citations: true,
+            include_search_results_in_stream: true,
+          },
+        }
+      : {}),
     tool_choice: "auto",
     max_tokens:
       settings.provider === "venice" && settings.model === "deepseek-v4-1-flash-1017-uncensored"
@@ -171,6 +190,7 @@ export function parseAiResponse(provider: AiSettings["provider"], value: unknown
       content: content || null,
       ...(calls.length ? { tool_calls: calls } : {}),
       responseItems: data.output,
+      sources: extractWebSources(data),
     };
   }
   const choices = Array.isArray(data.choices) ? data.choices : [];
@@ -201,7 +221,13 @@ export function parseAiResponse(provider: AiSettings["provider"], value: unknown
       "Este modelo não retornou texto ou chamadas de ferramentas. Experimente outro modelo.",
     );
   // Preserva reasoning_details/extra_content e assinaturas exigidas em turnos com ferramentas.
-  return { ...message, role: "assistant", content, ...(calls.length ? { tool_calls: calls } : {}) };
+  return {
+    ...message,
+    role: "assistant",
+    content,
+    sources: extractWebSources(data),
+    ...(calls.length ? { tool_calls: calls } : {}),
+  };
 }
 
 export async function requestAi(

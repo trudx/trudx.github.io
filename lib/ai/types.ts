@@ -13,6 +13,7 @@ export type AiSettings = {
   reasoningEffort?: AiReasoningEffort;
   /** Identificador aleatório da conversa para afinidade de cache do provedor. */
   promptCacheKey?: string;
+  webSearch?: boolean;
 };
 
 export type ToolCall = {
@@ -62,6 +63,7 @@ export type ChatEntry = {
   documentsAvailable?: boolean;
   usage?: AiUsage;
   contextTrimmed?: boolean;
+  sources?: import("./web-search.ts").WebSource[];
 };
 
 export type AiUsage = {

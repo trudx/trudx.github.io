@@ -165,6 +165,40 @@ export function AiChatMessage({
             <AiChatMarkdown content={entry.content} />
           </div>
         ))}
+      {!user && Boolean(entry.sources?.length) && (
+        <section aria-label="Fontes" className="space-y-2">
+          <p className="text-xs font-semibold">Fontes</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {entry.sources?.map((source) => {
+              let url: URL;
+              try {
+                url = new URL(source.url);
+              } catch {
+                return null;
+              }
+              if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
+                return null;
+              return (
+                <a
+                  key={url.href}
+                  href={url.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-w-0 rounded-lg border p-2 text-xs hover:bg-muted"
+                >
+                  <span className="block truncate text-muted-foreground">{url.hostname}</span>
+                  <span className="block break-words font-medium">{source.title}</span>
+                  {source.snippet && (
+                    <span className="mt-1 block break-words text-muted-foreground">
+                      {source.snippet}
+                    </span>
+                  )}
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {!user && entry.usage && (
         <p
           className="text-xs text-muted-foreground"
