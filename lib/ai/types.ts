@@ -10,6 +10,9 @@ export type AiSettings = {
   token: string;
   /** Tokens salvos por provedor, para trocar de provedor sem colar a chave de novo. */
   tokens: Partial<Record<AiProviderId, string>>;
+  reasoningEffort?: AiReasoningEffort;
+  /** Identificador aleatório da conversa para afinidade de cache do provedor. */
+  promptCacheKey?: string;
 };
 
 export type ToolCall = {
@@ -53,4 +56,19 @@ export type ChatEntry = {
   /** Só existe na sessão atual; o histórico salvo guarda apenas `imageCount`. */
   images?: string[];
   imageCount?: number;
+  /** Nomes dos documentos; o conteúdo não é salvo na conta. */
+  documentNames?: string[];
+  /** Só existe na memória enquanto o conteúdo do documento está disponível. */
+  documentsAvailable?: boolean;
+  usage?: AiUsage;
+  contextTrimmed?: boolean;
 };
+
+export type AiUsage = {
+  input: number;
+  output: number;
+  cached?: number;
+  reasoning?: number;
+  partial?: boolean;
+};
+export type AiReasoningEffort = "low" | "high" | "max";

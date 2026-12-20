@@ -28,11 +28,22 @@ const activitySchema = z.object({
 const entrySchema = z.object({
   id: z.string().max(200),
   role: z.enum(["user", "assistant"]),
-  content: z.string().max(12000),
+  content: z.string().max(1_000_000),
   visuals: z.array(chatVisualSchema).max(12).optional(),
   activities: z.array(activitySchema).max(12).optional(),
   error: z.boolean().optional(),
   imageCount: z.number().int().min(0).max(10).optional(),
+  documentNames: z.array(z.string().max(180)).max(4).optional(),
+  contextTrimmed: z.boolean().optional(),
+  usage: z
+    .object({
+      input: z.number().nonnegative(),
+      output: z.number().nonnegative(),
+      cached: z.number().nonnegative().optional(),
+      reasoning: z.number().nonnegative().optional(),
+      partial: z.boolean().optional(),
+    })
+    .optional(),
 });
 const chatSchema = z.object({
   id: z.uuid(),
@@ -136,7 +147,10 @@ export function restoredChatContext(entries: ChatEntry[]): AiMessage[] {
     const images = entry.imageCount
       ? ` [enviou ${entry.imageCount} imagem(ns), não disponíveis]`
       : "";
-    const text = `${entry.role === "user" ? "Usuário" : "Assistente"}: ${entry.content}${images}${actions ? `\nAções registradas: ${actions}` : ""}`;
+    const documents = entry.documentNames?.length
+      ? ` [documentos ${entry.documentNames.join(", ")} não disponíveis; peça para reenviá-los se precisar]`
+      : "";
+    const text = `${entry.role === "user" ? "Usuário" : "Assistente"}: ${entry.content}${images}${documents}${actions ? `\nAções registradas: ${actions}` : ""}`;
     if (length + text.length > 48000) break;
     recent.unshift(text);
     length += text.length;
@@ -168,7 +182,8 @@ export function saveAiChat(userId: string, chat: SavedAiChat) {
   if (!chat.entries.length) return;
   const entries = chat.entries.map((entry) => ({
     ...entry,
-    content: redactDiagnostic(entry.content).slice(0, 12000),
+    content: redactDiagnostic(entry.content, [], 1_000_000),
+    documentNames: entry.documentNames?.map((name) => redactDiagnostic(name).slice(0, 180)),
     visuals: entry.visuals?.slice(-12).map((visual) => {
       const title = redactDiagnostic(visual.title).slice(0, 120);
       return visual.type === "chart"

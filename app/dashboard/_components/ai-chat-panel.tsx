@@ -24,7 +24,8 @@ import {
   Maximize2,
   Mic,
   MicOff,
-  ImagePlus,
+  FileText,
+  Paperclip,
   MessageCircle,
   Plus,
   Send,
@@ -41,7 +42,8 @@ import { useSpeechInput } from "@/hooks/use-speech-input";
 
 //* Types Imports
 import type { ClipboardEvent, FormEvent } from "react";
-import type { AiProviderId } from "@/lib/ai/types";
+import type { AiProviderId, AiReasoningEffort } from "@/lib/ai/types";
+import type { ChatDocument } from "@/lib/ai/documents";
 
 //* Utils Imports
 import { AI_PROVIDERS, modelAcceptsImages, modelName, switchAiProvider } from "@/lib/ai/models";
@@ -51,6 +53,12 @@ import {
   imageFileToDataUrl,
   imageUnsupportedMessage,
 } from "@/lib/ai/images";
+import {
+  ACCEPTED_DOCUMENT_TYPES,
+  MAX_CHAT_DOCUMENTS,
+  MAX_DOCUMENT_TEXT,
+  readChatDocument,
+} from "@/lib/ai/documents";
 
 const SUGGESTIONS = [
   "Quais tarefas vencem nesta semana?",
@@ -88,6 +96,16 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     setNotice(message);
   }
   const [images, setImages] = useState<string[]>([]);
+  const [documents, setDocuments] = useState<ChatDocument[]>([]);
+  const [processingFiles, setProcessingFiles] = useState(false);
+  const [reasoning, setReasoning] = useState<AiReasoningEffort>(() => {
+    try {
+      const saved = userId && localStorage.getItem(`trudx:ai-reasoning:${userId}`);
+      return saved === "high" || saved === "max" ? saved : "low";
+    } catch {
+      return "low";
+    }
+  });
   const [notice, setNotice] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const messages = useRef<HTMLDivElement>(null);
@@ -110,25 +128,40 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     }
   }, [entries, expanded, open]);
 
-  async function addImages(files: File[]) {
-    if (!files.length) return;
-    if (acceptsImages === false) {
+  async function addFiles(files: File[]) {
+    if (!files.length || processingFiles) return;
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    const documentFiles = files.filter((file) => !file.type.startsWith("image/"));
+    if (imageFiles.length && acceptsImages === false) {
       setNotice(imageUnsupportedMessage(modelName(settings)));
       return;
     }
-    const room = MAX_CHAT_IMAGES - images.length;
-    if (room <= 0) {
+    if (images.length + imageFiles.length > MAX_CHAT_IMAGES) {
       setNotice(`Envie no máximo ${MAX_CHAT_IMAGES} imagens por mensagem.`);
       return;
     }
+    if (documents.length + documentFiles.length > MAX_CHAT_DOCUMENTS) {
+      setNotice(`Envie no máximo ${MAX_CHAT_DOCUMENTS} documentos por mensagem.`);
+      return;
+    }
+    setProcessingFiles(true);
     try {
-      const added = await Promise.all(files.slice(0, room).map(imageFileToDataUrl));
-      setImages((current) => [...current, ...added].slice(0, MAX_CHAT_IMAGES));
-      setNotice(
-        files.length > room ? `Envie no máximo ${MAX_CHAT_IMAGES} imagens por mensagem.` : null,
-      );
+      const [addedImages, addedDocuments] = await Promise.all([
+        Promise.all(imageFiles.map(imageFileToDataUrl)),
+        Promise.all(documentFiles.map((file) => readChatDocument(file))),
+      ]);
+      if (
+        [...documents, ...addedDocuments].reduce((sum, item) => sum + item.text.length, 0) >
+        MAX_DOCUMENT_TEXT
+      )
+        throw new Error("Os documentos juntos têm texto demais. Divida o envio.");
+      setImages((current) => [...current, ...addedImages]);
+      setDocuments((current) => [...current, ...addedDocuments]);
+      setNotice(null);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Não foi possível anexar a imagem.");
+      setNotice(error instanceof Error ? error.message : "Não foi possível anexar o arquivo.");
+    } finally {
+      setProcessingFiles(false);
     }
   }
 
@@ -139,11 +172,11 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     // Texto copiado do Office/planilhas também traz uma imagem; nesse caso cola só o texto.
     if (!files.length || event.clipboardData.getData("text/plain")) return;
     event.preventDefault();
-    void addImages(files);
+    void addFiles(files);
   }
 
   async function changeModel(next: Parameters<typeof saveSettings>[0]) {
-    if (isRunning) return;
+    if (isRunning || processingFiles) return;
     try {
       await saveSettings(next);
       setNotice(null);
@@ -154,7 +187,13 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || isRunning || (!input.trim() && !images.length)) return;
+    if (
+      !ready ||
+      isRunning ||
+      processingFiles ||
+      (!input.trim() && !images.length && !documents.length)
+    )
+      return;
     if (images.length && acceptsImages === false) {
       setNotice(imageUnsupportedMessage(modelName(settings)));
       return;
@@ -165,13 +204,16 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     }
     const content = input;
     const attached = images;
+    const attachedDocuments = documents;
     setInput("");
     setImages([]);
+    setDocuments([]);
     setNotice(null);
-    const accepted = await send(content, attached);
+    const accepted = await send(content, attached, attachedDocuments, reasoning);
     if (!accepted) {
       setInput(content);
       setImages(attached);
+      setDocuments(attachedDocuments);
     }
     composer.current?.focus();
   }
@@ -184,7 +226,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     >
       <Select.SelectRoot
         value={settings.provider}
-        disabled={isRunning}
+        disabled={isRunning || processingFiles}
         onValueChange={(value) => {
           if (!value || value === settings.provider || !Object.hasOwn(AI_PROVIDERS, value)) return;
           void changeModel(switchAiProvider(settings, value as AiProviderId));
@@ -211,7 +253,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
       </Select.SelectRoot>
       <Select.SelectRoot
         value={settings.model}
-        disabled={isRunning || !settings.token}
+        disabled={isRunning || processingFiles || !settings.token}
         onValueChange={(value) => {
           if (!value || value === settings.model) return;
           void changeModel({ ...settings, model: value });
@@ -233,6 +275,31 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           ))}
         </Select.SelectContent>
       </Select.SelectRoot>
+      {settings.provider === "venice" &&
+        settings.model === "deepseek-v4-1-flash-1017-uncensored" && (
+          <label className="col-span-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            Raciocínio
+            <select
+              value={reasoning}
+              disabled={isRunning || processingFiles}
+              className="rounded-md border bg-background px-2 py-1 text-foreground"
+              onChange={(event) => {
+                const value = event.target.value as AiReasoningEffort;
+                if (!["low", "high", "max"].includes(value)) return;
+                setReasoning(value);
+                try {
+                  if (userId) localStorage.setItem(`trudx:ai-reasoning:${userId}`, value);
+                } catch {
+                  /* Preferência só nesta sessão. */
+                }
+              }}
+            >
+              <option value="low">Econômico</option>
+              <option value="high">Alto</option>
+              <option value="max">Máximo</option>
+            </select>
+          </label>
+        )}
     </div>
   );
 
@@ -300,7 +367,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
             <Button
               variant="ghost"
               size="sm"
-              disabled={isRunning}
+              disabled={isRunning || processingFiles}
               className="justify-start"
               onClick={() => {
                 newConversation();
@@ -316,7 +383,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
                     <AiHistoryItem
                       chat={chat}
                       active={chat.id === chatId}
-                      disabled={isRunning}
+                      disabled={isRunning || processingFiles}
                       onOpen={() => {
                         openConversation(chat.id);
                         setHistoryOpen(false);
@@ -338,7 +405,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={isRunning}
+                disabled={isRunning || processingFiles}
                 className="justify-start text-muted-foreground"
                 onClick={() => {
                   clearConversation();
@@ -368,7 +435,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           type="button"
           size="icon-sm"
           variant="ghost"
-          disabled={isRunning}
+          disabled={isRunning || processingFiles}
           onClick={newConversation}
           aria-label="Nova conversa"
         >
@@ -380,7 +447,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           type="button"
           size="icon-sm"
           variant="ghost"
-          disabled={isRunning || !entries.length}
+          disabled={isRunning || processingFiles || !entries.length}
           onClick={clearConversation}
           aria-label="Excluir conversa salva"
         >
@@ -416,7 +483,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isRunning}
+                disabled={isRunning || processingFiles}
                 className="min-w-0 flex-1 justify-start"
                 aria-label="Abrir conversa"
               >
@@ -438,7 +505,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
                 key={chat.id}
                 chat={chat}
                 active={chat.id === chatId}
-                disabled={isRunning}
+                disabled={isRunning || processingFiles}
                 onOpen={() => {
                   openConversation(chat.id);
                   setHistoryOpen(false);
@@ -596,6 +663,39 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           {speech.state !== "idle" && (
             <AiDictationStatus state={speech.state} interim={speech.interim} onStop={speech.stop} />
           )}
+          {Boolean(documents.length) && (
+            <div className="space-y-1">
+              {documents.map((document, index) => (
+                <div
+                  key={`${document.name}-${index}`}
+                  className="flex items-center gap-2 rounded-md border px-2 py-1 text-xs"
+                >
+                  <FileText className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{document.name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {document.text.length.toLocaleString("pt-BR")} caracteres
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Remover ${document.name}`}
+                    onClick={() =>
+                      setDocuments((current) => current.filter((_, position) => position !== index))
+                    }
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              ))}
+              <p className="text-xs text-muted-foreground">
+                O texto será enviado ao provedor. Ao recarregar, anexe novamente se precisar dele.
+              </p>
+            </div>
+          )}
+          {processingFiles && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Lendo arquivos…
+            </p>
+          )}
           {Boolean(images.length) && (
             <div className="flex flex-wrap gap-1.5">
               {images.map((url, index) => (
@@ -623,11 +723,11 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           <input
             ref={fileInput}
             type="file"
-            accept={ACCEPTED_IMAGE_TYPES}
+            accept={`${ACCEPTED_IMAGE_TYPES},${ACCEPTED_DOCUMENT_TYPES}`}
             multiple
             hidden
             onChange={(event) => {
-              void addImages(Array.from(event.target.files ?? []));
+              void addFiles(Array.from(event.target.files ?? []));
               event.target.value = "";
             }}
           />
@@ -642,21 +742,13 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               type="button"
               size="icon"
               variant="ghost"
-              disabled={!ready || isRunning}
-              onClick={() => {
-                if (acceptsImages === false)
-                  setNotice(imageUnsupportedMessage(modelName(settings)));
-                else fileInput.current?.click();
-              }}
+              disabled={!ready || isRunning || processingFiles}
+              onClick={() => fileInput.current?.click()}
               className={expanded ? "shrink-0 rounded-full" : undefined}
-              aria-label="Anexar imagem"
-              title={
-                acceptsImages === false
-                  ? "Este modelo não aceita imagens"
-                  : "Anexar imagem (ou cole com Ctrl+V)"
-              }
+              aria-label="Anexar arquivos"
+              title="Anexar imagem ou até 4 documentos PDF, TXT, OFX ou XML de até 5 MB cada"
             >
-              <ImagePlus className="size-4" />
+              <Paperclip className="size-4" />
             </Button>
             <Button
               type="button"
@@ -711,7 +803,12 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               <Button
                 type="submit"
                 size="icon"
-                disabled={!ready || speech.listening || (!input.trim() && !images.length)}
+                disabled={
+                  !ready ||
+                  speech.listening ||
+                  processingFiles ||
+                  (!input.trim() && !images.length && !documents.length)
+                }
                 className={expanded ? "shrink-0 rounded-full" : undefined}
                 aria-label="Enviar mensagem"
               >
@@ -744,7 +841,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
         >
           <Button
             variant="ghost"
-            disabled={isRunning}
+            disabled={isRunning || processingFiles}
             className="justify-start"
             onClick={newConversation}
           >
@@ -757,7 +854,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
                     key={chat.id}
                     chat={chat}
                     active={chat.id === chatId}
-                    disabled={isRunning}
+                    disabled={isRunning || processingFiles}
                     onOpen={() => openConversation(chat.id)}
                     onTogglePinned={() => void togglePinned(chat.id)}
                     onDelete={() => void deleteConversation(chat.id)}

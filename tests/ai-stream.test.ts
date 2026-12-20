@@ -96,12 +96,13 @@ it("solicita streaming quando recebe callback e emite texto antes da resposta fi
     sent = String(init?.body);
     return new Response(
       stream(
-        'data: {"choices":[{"delta":{"content":"Oi"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        'data: {"choices":[{"delta":{"content":"Oi"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":7}}\n\ndata: [DONE]\n\n',
       ),
       { headers: { "Content-Type": "text/event-stream" } },
     );
   };
   const chunks: string[] = [];
+  const usages: unknown[] = [];
   const result = await requestAi(
     { provider: "venice", model: "x", token: "key", tokens: {} },
     [],
@@ -110,8 +111,11 @@ it("solicita streaming quando recebe callback e emite texto antes da resposta fi
     new AbortController().signal,
     fetcher,
     (text) => chunks.push(text),
+    (usage) => usages.push(usage),
   );
   assert.equal(JSON.parse(sent).stream, true);
+  assert.deepEqual(JSON.parse(sent).stream_options, { include_usage: true });
+  assert.deepEqual(usages, [{ input: 42, output: 7 }]);
   assert.deepEqual(chunks, ["Oi"]);
   assert.equal(result.content, "Oi");
 });

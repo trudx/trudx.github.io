@@ -20,6 +20,7 @@ export async function readAiStream(
   let finished = false;
   let completed: unknown;
   let finishReason: unknown;
+  let usage: unknown;
   const calls = new Map<number, JsonObject>();
   const extras: JsonObject = {};
 
@@ -35,6 +36,7 @@ export async function readAiStream(
       return;
     }
     const payload = object(JSON.parse(data));
+    if (payload.usage) usage = payload.usage;
     if (
       payload.error ||
       payload.type === "error" ||
@@ -49,6 +51,7 @@ export async function readAiStream(
       }
       if (payload.type === "response.completed") {
         completed = payload.response;
+        usage = object(payload.response).usage ?? usage;
         finished = true;
       }
       return;
@@ -112,6 +115,7 @@ export async function readAiStream(
     return completed;
   }
   return {
+    ...(usage ? { usage } : {}),
     choices: [
       {
         finish_reason: finishReason,

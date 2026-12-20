@@ -5,7 +5,7 @@ import { AiChatMarkdown } from "./ai-chat-markdown";
 import { AiChatVisual } from "./ai-chat-visual";
 
 //* Libraries Imports
-import { Check, CircleAlert, Download, ImageIcon, Loader2 } from "lucide-react";
+import { Check, CircleAlert, Download, FileText, ImageIcon, Loader2 } from "lucide-react";
 
 //* Types Imports
 import type { ChatEntry } from "@/lib/ai/types";
@@ -140,23 +140,47 @@ export function AiChatMessage({
           {entry.imageCount === 1 ? "1 imagem enviada" : `${entry.imageCount} imagens enviadas`}
         </p>
       ) : null}
+      {entry.documentNames?.map((name, index) => (
+        <p key={`${name}-${index}`} className="mb-1 flex items-center gap-1.5 text-xs opacity-75">
+          <FileText className="size-3.5" />
+          {name}
+          {!entry.documentsAvailable && " · anexe novamente para consultar"}
+        </p>
+      ))}
       {entry.visuals?.map((visual, index) => (
         <div key={index} className={expanded ? motion.enter : undefined}>
           <AiChatVisual visual={visual} openLayout={expanded} />
         </div>
       ))}
+      {entry.contextTrimmed && (
+        <p className="text-xs text-muted-foreground">
+          Parte do histórico antigo não foi enviada para reduzir o consumo.
+        </p>
+      )}
       {entry.content &&
-        (user || entry.error ? (
-          <p
-            className={`whitespace-pre-wrap break-words text-sm leading-6 ${entry.error ? "text-destructive" : ""}`}
-          >
-            {entry.content}
-          </p>
+        (user ? (
+          <p className="whitespace-pre-wrap break-words text-sm leading-6">{entry.content}</p>
         ) : (
-          <div className={expanded ? motion.enter : undefined}>
+          <div className={cn(expanded && motion.enter, entry.error && "text-destructive")}>
             <AiChatMarkdown content={entry.content} />
           </div>
         ))}
+      {!user && entry.usage && (
+        <p
+          className="text-xs text-muted-foreground"
+          title="Uso informado pelo provedor nas chamadas desta resposta"
+        >
+          Tokens{entry.usage.partial ? " informados (parcial)" : ""}:{" "}
+          {entry.usage.input.toLocaleString("pt-BR")} entrada ·{" "}
+          {entry.usage.output.toLocaleString("pt-BR")} saída
+          {entry.usage.cached !== undefined
+            ? ` · ${entry.usage.cached.toLocaleString("pt-BR")} em cache`
+            : ""}
+          {entry.usage.reasoning !== undefined
+            ? ` · ${entry.usage.reasoning.toLocaleString("pt-BR")} raciocínio`
+            : ""}
+        </p>
+      )}
       {!user && !entry.error && !pending && (entry.content || Boolean(entry.visuals?.length)) && (
         <button
           type="button"

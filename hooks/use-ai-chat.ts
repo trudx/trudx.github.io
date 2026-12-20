@@ -13,7 +13,13 @@ import { getAuthenticatedUserId } from "@/services/auth-service";
 import { listCustomMcpServers } from "@/services/custom-mcp-service";
 
 //* Types Imports
-import type { AiMessage, ChatEntry, ToolActivity } from "@/lib/ai/types";
+import type {
+  AiMessage,
+  AiReasoningEffort,
+  AiUsage,
+  ChatEntry,
+  ToolActivity,
+} from "@/lib/ai/types";
 
 //* Utils Imports
 import { createInternalMcp, MCP_TOOLS } from "@/lib/ai/mcp";
@@ -38,6 +44,10 @@ import { deleteRemoteChat, pushRemoteChat, setRemoteChatPinned } from "@/lib/ai/
 import { createDiagnosticLogger } from "@/lib/browser-logs";
 import { modelAcceptsImages } from "@/lib/ai/models";
 import { MAX_CHAT_IMAGES } from "@/lib/ai/images";
+import { addAiUsage } from "@/lib/ai/usage";
+import { withCurrentTime } from "@/lib/ai/request-context";
+import { documentsPrompt, MAX_CHAT_DOCUMENTS, MAX_DOCUMENT_TEXT } from "@/lib/ai/documents";
+import type { ChatDocument } from "@/lib/ai/documents";
 
 export function useAiChat() {
   const { userId, settings } = useAiSettings();
@@ -51,6 +61,10 @@ export function useAiChat() {
   const [isRunning, setIsRunning] = useState(false);
   const initialHistory = useMemo(() => restoredChatContext(initialChat.entries), [initialChat]);
   const history = useRef<AiMessage[]>(initialHistory);
+  const documentIds = useRef(new Set<string>());
+  const sessionHistories = useRef(
+    new Map<string, { messages: AiMessage[]; signature: string; documentIds: Set<string> }>(),
+  );
   const subscribe = useCallback(
     (listener: () => void) => (userId ? subscribeAiChats(userId, listener) : () => {}),
     [userId],
@@ -152,11 +166,26 @@ export function useAiChat() {
       );
   }
 
-  async function send(content: string, images: string[] = []) {
-    if (controller.current || (!content.trim() && !images.length) || !dispatch || !userId)
+  async function send(
+    content: string,
+    images: string[] = [],
+    documents: ChatDocument[] = [],
+    reasoningEffort: AiReasoningEffort = "low",
+  ) {
+    if (
+      controller.current ||
+      (!content.trim() && !images.length && !documents.length) ||
+      !dispatch ||
+      !userId
+    )
       return false;
     if (!settings.token.trim()) return false;
-    if (content.trim().length > 12000) return false;
+    if (
+      content.trim().length > 12000 ||
+      documents.length > MAX_CHAT_DOCUMENTS ||
+      documents.reduce((sum, item) => sum + item.text.length, 0) > MAX_DOCUMENT_TEXT
+    )
+      return false;
     if (
       images.length > MAX_CHAT_IMAGES ||
       (images.length && modelAcceptsImages(settings) === false)
@@ -176,22 +205,30 @@ export function useAiChat() {
     controller.current = abort;
     setIsRunning(true);
     const assistantId = crypto.randomUUID();
+    const userEntryId = crypto.randomUUID();
+    if (documents.length) documentIds.current.add(userEntryId);
     setEntries((current) => [
       ...current,
       {
-        id: crypto.randomUUID(),
+        id: userEntryId,
         role: "user",
         content: content.trim(),
         ...(images.length ? { images, imageCount: images.length } : {}),
+        ...(documents.length
+          ? { documentNames: documents.map((item) => item.name), documentsAvailable: true }
+          : {}),
       },
       { id: assistantId, role: "assistant", content: "", activities: [] },
     ]);
     history.current.push({
       role: "user",
-      content: content.trim(),
+      content: withCurrentTime(
+        `${content.trim() || (documents.length ? "Analise os documentos anexados." : "")}${documentsPrompt(documents)}`,
+      ),
       ...(images.length ? { images } : {}),
     });
     let lastText = "";
+    const usageState: { total: AiUsage | null; missing: boolean } = { total: null, missing: false };
     let custom: Awaited<ReturnType<typeof connectCustomMcpServers>> | undefined;
     try {
       try {
@@ -215,7 +252,7 @@ export function useAiChat() {
           });
       }
       await runAiTurn({
-        settings,
+        settings: { ...settings, reasoningEffort, promptCacheKey: chatId },
         messages: history.current,
         tools: [...MCP_TOOLS, ...VISUAL_TOOLS, ...(custom?.tools ?? [])],
         dispatch: async (request) => {
@@ -264,6 +301,17 @@ export function useAiChat() {
           if ((await getAuthenticatedUserId()) !== userId)
             throw new Error("Sua conta mudou. Abra uma nova conversa.");
         },
+        onContextTrimmed: () => updateAssistant(assistantId, { contextTrimmed: true }),
+        onUsage: (usage) => {
+          if (!usage) {
+            usageState.missing = true;
+            if (usageState.total) usageState.total = { ...usageState.total, partial: true };
+          } else {
+            usageState.total = addAiUsage(usageState.total, usage);
+            if (usageState.missing) usageState.total.partial = true;
+          }
+          if (usageState.total) updateAssistant(assistantId, { usage: usageState.total });
+        },
         onText: (text) => {
           lastText = text;
           updateAssistant(assistantId, { content: text });
@@ -308,6 +356,7 @@ export function useAiChat() {
       updateAssistant(assistantId, {
         content: [lastText, message].filter(Boolean).join("\n\n"),
         error: !abort.signal.aborted,
+        ...(usageState.total ? { usage: { ...usageState.total, partial: true } } : {}),
       });
     } finally {
       custom?.close();
@@ -325,6 +374,7 @@ export function useAiChat() {
       await deleteRemoteChat(userId, id);
       deleteAiChat(userId, id);
       if (id === chatId) newConversation();
+      sessionHistories.current.delete(id);
       setStorageError(null);
     } catch {
       setStorageError("Não foi possível excluir a conversa da conta.");
@@ -356,26 +406,46 @@ export function useAiChat() {
     }
   }
 
+  function rememberConversation() {
+    sessionHistories.current.set(chatId, {
+      messages: history.current,
+      signature: configuration.current,
+      documentIds: new Set(documentIds.current),
+    });
+  }
+
   function newConversation() {
     if (controller.current) return;
+    rememberConversation();
     const chat = newAiChat();
     setChatId(chat.id);
     setCreatedAt(chat.createdAt);
     setEntries([]);
     setStorageError(null);
     history.current = [];
+    documentIds.current = new Set();
+    configuration.current = `${settings.provider}:${settings.model}`;
   }
 
   function openConversation(id: string) {
     if (controller.current) return;
     const chat = savedChats.find((current) => current.id === id);
-    if (!chat) return;
+    if (!chat || id === chatId) return;
+    rememberConversation();
+    const cached = sessionHistories.current.get(id);
+    documentIds.current = new Set(cached?.documentIds ?? []);
     setChatId(chat.id);
     setCreatedAt(chat.createdAt);
-    setEntries(restoreChatEntries(chat.entries));
+    setEntries(
+      restoreChatEntries(chat.entries).map((entry) =>
+        entry.documentNames?.length
+          ? { ...entry, documentsAvailable: documentIds.current.has(entry.id) }
+          : entry,
+      ),
+    );
     setStorageError(null);
-    history.current = restoredChatContext(chat.entries);
-    configuration.current = `${settings.provider}:${settings.model}`;
+    history.current = cached?.messages ?? restoredChatContext(chat.entries);
+    configuration.current = cached?.signature ?? `${settings.provider}:${settings.model}`;
   }
 
   return {

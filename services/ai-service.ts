@@ -1,5 +1,5 @@
 //* Types Imports
-import type { AiMessage, AiSettings, McpTool, ToolCall } from "../lib/ai/types.ts";
+import type { AiMessage, AiSettings, AiUsage, McpTool, ToolCall } from "../lib/ai/types.ts";
 
 //* Utils Imports
 import { AI_PROVIDERS } from "../lib/ai/models.ts";
@@ -11,8 +11,11 @@ import {
 import { AiRequestError, describeAiTransportFailure } from "../lib/ai/request-error.ts";
 import { aiRequestEndpoint } from "../lib/ai/transport.ts";
 import { readAiStream } from "../lib/ai/stream.ts";
+import { parseAiUsage } from "../lib/ai/usage.ts";
 
 type JsonObject = Record<string, unknown>;
+
+class AiOutputLimitError extends Error {}
 
 function compatibleParameters(tool: McpTool, settings: AiSettings) {
   const parameters = structuredClone(tool.inputSchema);
@@ -114,10 +117,19 @@ export function buildAiRequest(
       },
     })),
     tool_choice: "auto",
-    max_tokens: 8192,
+    max_tokens:
+      settings.provider === "venice" && settings.model === "deepseek-v4-1-flash-1017-uncensored"
+        ? 32768
+        : 8192,
     ...(settings.provider === "deepseek" &&
     ["deepseek-flash", "deepseek-v4-pro"].includes(settings.model)
       ? { thinking: { type: "enabled" }, reasoning_effort: "low" }
+      : {}),
+    ...(settings.provider === "venice" && settings.model === "deepseek-v4-1-flash-1017-uncensored"
+      ? { reasoning_effort: settings.reasoningEffort ?? "low" }
+      : {}),
+    ...(settings.provider === "venice" && settings.promptCacheKey
+      ? { prompt_cache_key: settings.promptCacheKey }
       : {}),
     ...(settings.provider === "openrouter" ? { provider: { require_parameters: true } } : {}),
   };
@@ -164,7 +176,9 @@ export function parseAiResponse(provider: AiSettings["provider"], value: unknown
   const choices = Array.isArray(data.choices) ? data.choices : [];
   const choice = object(choices[0]);
   if (choice.finish_reason === "length")
-    throw new Error("O modelo atingiu o limite de resposta. Tente um pedido menor.");
+    throw new AiOutputLimitError(
+      "A resposta atingiu o limite de geração de tokens; isso não indica falta de créditos. Peça para continuar a partir de onde parou.",
+    );
   const message = object(choice.message);
   const calls = Array.isArray(message.tool_calls) ? (message.tool_calls as ToolCall[]) : [];
   for (const call of calls) {
@@ -198,9 +212,19 @@ export async function requestAi(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
   onText?: (text: string) => void,
+  onUsage?: (usage: AiUsage | null) => void,
 ): Promise<AiMessage> {
   try {
-    return await requestAiOnce(settings, messages, tools, instructions, signal, fetcher, onText);
+    return await requestAiOnce(
+      settings,
+      messages,
+      tools,
+      instructions,
+      signal,
+      fetcher,
+      onText,
+      onUsage,
+    );
   } catch (error) {
     if (
       Boolean(onText) ||
@@ -211,7 +235,7 @@ export async function requestAi(
       error.status !== 200
     )
       throw error;
-    return requestAiOnce(settings, messages, tools, instructions, signal, fetcher, onText);
+    return requestAiOnce(settings, messages, tools, instructions, signal, fetcher, onText, onUsage);
   }
 }
 
@@ -223,6 +247,7 @@ async function requestAiOnce(
   signal: AbortSignal,
   fetcher: typeof fetch,
   onText?: (text: string) => void,
+  onUsage?: (usage: AiUsage | null) => void,
 ): Promise<AiMessage> {
   settings = { ...settings, token: settings.token.trim(), model: settings.model.trim() };
   if (!settings.token.trim() || !settings.model.trim())
@@ -266,7 +291,12 @@ async function requestAiOnce(
   try {
     const body = JSON.stringify({
       ...buildAiRequest(settings, messages, tools, instructions),
-      ...(onText ? { stream: true } : {}),
+      ...(onText
+        ? {
+            stream: true,
+            ...(settings.provider === "venice" ? { stream_options: { include_usage: true } } : {}),
+          }
+        : {}),
     });
     let response: Response;
     try {
@@ -360,6 +390,8 @@ async function requestAiOnce(
       });
       throw failure;
     }
+    const usage = response.ok ? parseAiUsage(object(data).usage) : null;
+    onUsage?.(usage);
     if (!response.ok || object(data).error) {
       const detail = object(object(data).error).message;
       const message = response.ok
@@ -394,6 +426,21 @@ async function requestAiOnce(
       });
       return result;
     } catch (error) {
+      if (error instanceof AiOutputLimitError) {
+        const failure = new AiRequestError(
+          "output-limit",
+          `${error.message} Diagnóstico: ${diagnosticId}.`,
+          diagnosticId,
+          response.status,
+        );
+        log({
+          level: "warn",
+          source: "ai.response",
+          message: failure.message,
+          details: responseInfo,
+        });
+        throw failure;
+      }
       const failure = new AiRequestError(
         "invalid-response",
         `${provider.name} respondeu HTTP ${response.status}, mas não foi possível processar a resposta: ${redactDiagnostic(error instanceof Error ? error.message : error, [settings.token])} Diagnóstico: ${diagnosticId}.`,

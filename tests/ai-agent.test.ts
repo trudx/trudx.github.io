@@ -89,6 +89,32 @@ describe("ciclo do assistente", () => {
     );
   });
 
+  it("repassa uso por rodada sem repetir ações", async () => {
+    const state = setup();
+    const usage: unknown[] = [];
+    state.options.onUsage = (value) => usage.push(value);
+    let round = 0;
+    state.options.request = async (
+      _settings,
+      _messages,
+      _tools,
+      _instructions,
+      _signal,
+      _fetcher,
+      _onText,
+      onUsage,
+    ) => {
+      onUsage?.({ input: 10, output: 2 });
+      return round++ === 0 ? toolResponse() : { role: "assistant", content: "Pronto" };
+    };
+    await runAiTurn(state.options);
+    assert.deepEqual(usage, [
+      { input: 10, output: 2 },
+      { input: 10, output: 2 },
+    ]);
+    assert.equal(state.requests.length, 1);
+  });
+
   it("permite que o modelo corrija argumentos inválidos sem executar a chamada", async () => {
     const state = setup();
     const invalid = toolResponse();

@@ -19,7 +19,11 @@ export function browserLogsKey(userId: string) {
   return `trudx:browser-logs:v1:${userId}`;
 }
 
-export function redactDiagnostic(value: unknown, extraSecrets: string[] = []): string {
+export function redactDiagnostic(
+  value: unknown,
+  extraSecrets: string[] = [],
+  maxLength = 4000,
+): string {
   const seen = new WeakSet<object>();
   let text: string;
   try {
@@ -60,7 +64,7 @@ export function redactDiagnostic(value: unknown, extraSecrets: string[] = []): s
         return "[url]";
       }
     })
-    .slice(0, 4000);
+    .slice(0, maxLength);
 }
 
 export function readBrowserLogs(userId: string): BrowserLog[] {
@@ -72,11 +76,11 @@ export function readBrowserLogs(userId: string): BrowserLog[] {
           .filter((log): log is BrowserLog =>
             Boolean(
               log &&
-                typeof log.id === "string" &&
-                typeof log.timestamp === "string" &&
-                ["debug", "info", "warn", "error"].includes(log.level) &&
-                typeof log.source === "string" &&
-                typeof log.message === "string",
+              typeof log.id === "string" &&
+              typeof log.timestamp === "string" &&
+              ["debug", "info", "warn", "error"].includes(log.level) &&
+              typeof log.source === "string" &&
+              typeof log.message === "string",
             ),
           )
           .slice(-MAX_BROWSER_LOGS)

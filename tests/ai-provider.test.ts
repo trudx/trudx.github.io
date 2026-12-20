@@ -111,7 +111,19 @@ describe("adaptadores de provedores", () => {
     assert.equal(modelAcceptsImages(venice), true);
     const body = buildAiRequest(venice, [{ role: "user", content: "Olá" }], [], "Instruções");
     assert.equal(body.model, venice.model);
+    assert.equal(body.max_tokens, 32768);
+    assert.equal(body.reasoning_effort, "low");
+    assert.equal(
+      buildAiRequest({ ...venice, promptCacheKey: "chat-123" }, [], [], "").prompt_cache_key,
+      "chat-123",
+    );
+    assert.equal(
+      buildAiRequest({ ...venice, reasoningEffort: "high" }, [], [], "").reasoning_effort,
+      "high",
+    );
     assert.ok(Array.isArray(body.messages));
+    const custom = buildAiRequest({ ...venice, model: "other-model" }, [], [], "");
+    assert.equal(custom.max_tokens, 8192);
   });
 
   it("conecta ao DeepSeek direto com token próprio e preserva raciocínio entre chamadas", async () => {
@@ -310,6 +322,30 @@ describe("adaptadores de provedores", () => {
           choices: [{ finish_reason: "length", message: { content: "Parcial" } }],
         }),
       /limite/,
+    );
+  });
+
+  it("distingue limite de geração de falha de processamento e de créditos", async () => {
+    const venice = switchAiProvider({ ...settings, tokens: { venice: "venice-key" } }, "venice");
+    await assert.rejects(
+      requestAi(
+        venice,
+        [{ role: "user", content: "Olá" }],
+        [],
+        "",
+        new AbortController().signal,
+        async () =>
+          Response.json({
+            choices: [{ finish_reason: "length", message: { content: "Parcial" } }],
+          }),
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /não indica falta de créditos/);
+        assert.doesNotMatch(error.message, /não foi possível processar/);
+        assert.equal((error as Error & { kind: string }).kind, "output-limit");
+        return true;
+      },
     );
   });
 

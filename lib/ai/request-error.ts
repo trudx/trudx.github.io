@@ -1,4 +1,5 @@
-export type AiFailureKind = "network" | "offline" | "timeout" | "http" | "invalid-response";
+export type AiFailureKind =
+  "network" | "offline" | "timeout" | "http" | "invalid-response" | "output-limit";
 
 export class AiRequestError extends Error {
   readonly kind: AiFailureKind;

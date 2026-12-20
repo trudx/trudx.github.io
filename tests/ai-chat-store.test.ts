@@ -117,8 +117,25 @@ describe("histórico de conversas", () => {
       assert.equal(saved.length, 1);
       assert.equal(saved[0].entries.length, 50);
       assert.ok(saved[0].entries[0].content.startsWith("0:"));
-      assert.equal(saved[0].entries[0].content.length, 4000);
+      assert.equal(saved[0].entries[0].content.length, 10003);
       assert.ok((restoredChatContext(saved[0].entries)[0].content?.length ?? 0) < 49000);
+    });
+  });
+
+  it("preserva respostas longas e remove segredos além dos 4000 caracteres", async () => {
+    await withLocalStorage(() => {
+      const chat = {
+        ...newAiChat(),
+        entries: [
+          entry(`${"x".repeat(6000)} sk-private-example-token ${"y".repeat(6000)}`, "assistant"),
+        ],
+      };
+      saveAiChat("long-chat", chat);
+      const content = readAiChats("long-chat")[0].entries[0].content;
+      assert.ok(content.length > 12000);
+      assert.ok(content.endsWith("y".repeat(6000)));
+      assert.ok(!content.includes("sk-private-example-token"));
+      assert.match(content, /\[oculto\]/);
     });
   });
 
