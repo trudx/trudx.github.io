@@ -4,21 +4,14 @@ import { supabase } from "@/hooks/supabase";
 //* Types Imports
 import type { AiSettings } from "./types";
 import type { SavedAiChat } from "./chat-store";
+import type { ChatCursor } from "./chat-pagination";
 
 //* Utils Imports
 import { parseAiSettings } from "./models";
-import { MAX_SAVED_CHATS, parseSavedAiChat } from "./chat-store";
+import { fetchChatPage } from "./chat-pagination";
 
 const SETTINGS_TABLE = "ai_configuracoes";
 const CHATS_TABLE = "ai_conversas";
-
-type ChatRow = {
-  id: string;
-  titulo: string;
-  entradas: unknown;
-  created_at: string;
-  updated_at: string;
-};
 
 // Banco sem `ia-tokens-por-provedor.sql`: a coluna `tokens` não existe (42703 no select, PGRST204 no upsert).
 function missingTokensColumn(error: { code?: string } | null) {
@@ -61,25 +54,8 @@ export async function deleteRemoteAiSettings(userId: string) {
   if (error) throw error;
 }
 
-/** Últimas conversas da conta; linhas que não passam no schema são descartadas. */
-export async function fetchRemoteChats(userId: string): Promise<SavedAiChat[]> {
-  const { data, error } = await supabase
-    .from(CHATS_TABLE)
-    .select("id,titulo,entradas,created_at,updated_at")
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false })
-    .limit(MAX_SAVED_CHATS);
-  if (error) throw error;
-  return ((data ?? []) as ChatRow[]).flatMap((row) => {
-    const chat = parseSavedAiChat({
-      id: row.id,
-      title: row.titulo,
-      createdAt: new Date(row.created_at).toISOString(),
-      updatedAt: new Date(row.updated_at).toISOString(),
-      entries: row.entradas,
-    });
-    return chat ? [chat] : [];
-  });
+export async function fetchRemoteChats(userId: string, cursor: ChatCursor | null = null) {
+  return fetchChatPage(supabase, userId, cursor);
 }
 
 export async function pushRemoteChat(userId: string, chat: SavedAiChat) {
@@ -92,26 +68,6 @@ export async function pushRemoteChat(userId: string, chat: SavedAiChat) {
     updated_at: chat.updatedAt,
   });
   if (error) throw error;
-
-  // Mantém na conta o mesmo limite do histórico local.
-  const { data: older, error: listError } = await supabase
-    .from(CHATS_TABLE)
-    .select("id")
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false })
-    .range(MAX_SAVED_CHATS, MAX_SAVED_CHATS + 99);
-  if (listError) throw listError;
-  if (older?.length) {
-    const { error: pruneError } = await supabase
-      .from(CHATS_TABLE)
-      .delete()
-      .eq("user_id", userId)
-      .in(
-        "id",
-        older.map((row) => row.id),
-      );
-    if (pruneError) throw pruneError;
-  }
 }
 
 export async function deleteRemoteChat(userId: string, id: string) {

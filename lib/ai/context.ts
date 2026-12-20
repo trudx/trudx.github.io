@@ -12,4 +12,10 @@ export const AiContext = createContext<{
   isLoading: boolean;
   saveSettings: (settings: AiSettings) => Promise<void>;
   clearSettings: () => Promise<void>;
+  chatHistory: {
+    hasMore: boolean;
+    isLoading: boolean;
+    error: string | null;
+    loadMore: () => Promise<void>;
+  };
 } | null>(null);

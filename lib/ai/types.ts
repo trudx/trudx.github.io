@@ -1,7 +1,7 @@
 //* Types Imports
 import type { ChatVisual } from "./visuals.ts";
 
-export type AiProviderId = "openrouter" | "openai" | "gemini" | "deepseek";
+export type AiProviderId = "openrouter" | "openai" | "gemini" | "deepseek" | "venice";
 
 export type AiSettings = {
   provider: AiProviderId;

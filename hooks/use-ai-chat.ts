@@ -115,9 +115,13 @@ export function useAiChat() {
     const timer = setTimeout(() => {
       const saved = readAiChats(userId).find((chat) => chat.id === chatId);
       if (saved)
-        pushRemoteChat(userId, saved).catch((error) =>
-          console.error("Erro ao sincronizar a conversa com a conta:", error),
-        );
+        pushRemoteChat(userId, saved).catch((error) => {
+          console.error("Erro ao sincronizar a conversa com a conta:", error);
+          if (mounted.current)
+            setStorageError(
+              "Não foi possível salvar a conversa na conta. Confira a conexão antes de sair.",
+            );
+        });
     }, 1500);
     return () => clearTimeout(timer);
   }, [entries, userId, chatId]);

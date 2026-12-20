@@ -8,9 +8,17 @@ import type { AiMessage, ChatEntry } from "./types.ts";
 import { redactDiagnostic } from "../browser-logs.ts";
 import { chatVisualSchema } from "./visuals.ts";
 
-export const MAX_SAVED_CHATS = 3;
-export const MAX_CHAT_ENTRIES = 40;
 export const CHATS_CHANGED = "trudx:ai-chats-changed";
+const snapshots = new WeakMap<Storage, Map<string, string>>();
+
+function storageSnapshots() {
+  let values = snapshots.get(localStorage);
+  if (!values) {
+    values = new Map<string, string>();
+    snapshots.set(localStorage, values);
+  }
+  return values;
+}
 const activitySchema = z.object({
   id: z.string().max(200),
   name: z.string().max(100),
@@ -31,7 +39,7 @@ const chatSchema = z.object({
   title: z.string().max(80),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
-  entries: z.array(entrySchema).max(MAX_CHAT_ENTRIES),
+  entries: z.array(entrySchema),
 });
 export type SavedAiChat = z.infer<typeof chatSchema>;
 
@@ -53,8 +61,7 @@ export function parseSavedAiChats(serialized: string | null): SavedAiChat[] {
         const parsed = chatSchema.safeParse(value);
         return parsed.success ? [parsed.data] : [];
       })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, MAX_SAVED_CHATS);
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   } catch {
     return [];
   }
@@ -62,7 +69,7 @@ export function parseSavedAiChats(serialized: string | null): SavedAiChat[] {
 
 export function savedAiChatsSnapshot(userId: string) {
   try {
-    return localStorage.getItem(aiChatsKey(userId)) ?? "";
+    return storageSnapshots().get(userId) ?? localStorage.getItem(aiChatsKey(userId)) ?? "";
   } catch {
     return "";
   }
@@ -136,14 +143,21 @@ export function restoredChatContext(entries: ChatEntry[]): AiMessage[] {
 
 function writeChats(userId: string, chats: SavedAiChat[]) {
   if (!userId) throw new Error("Conta não identificada.");
-  localStorage.setItem(aiChatsKey(userId), JSON.stringify(chats));
+  const serialized = JSON.stringify(chats);
+  storageSnapshots().set(userId, serialized);
+  // O histórico completo vive na conta; o navegador guarda um cache limitado.
+  try {
+    localStorage.setItem(aiChatsKey(userId), JSON.stringify(chats.slice(0, 3)));
+  } catch {
+    /* A sincronização remota continua disponível. */
+  }
   if (typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent(CHATS_CHANGED, { detail: userId }));
 }
 
 export function saveAiChat(userId: string, chat: SavedAiChat) {
   if (!chat.entries.length) return;
-  const entries = chat.entries.slice(-MAX_CHAT_ENTRIES).map((entry) => ({
+  const entries = chat.entries.map((entry) => ({
     ...entry,
     content: redactDiagnostic(entry.content).slice(0, 12000),
     visuals: entry.visuals?.slice(-12).map((visual) => {
@@ -175,9 +189,9 @@ export function saveAiChat(userId: string, chat: SavedAiChat) {
     title: redactDiagnostic(chat.title).slice(0, 80),
     entries,
   });
-  const chats = [saved, ...readAiChats(userId).filter((current) => current.id !== saved.id)]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, MAX_SAVED_CHATS);
+  const chats = [saved, ...readAiChats(userId).filter((current) => current.id !== saved.id)].sort(
+    (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+  );
   writeChats(userId, chats);
 }
 
@@ -196,9 +210,7 @@ export function mergeRemoteAiChats(userId: string, remote: SavedAiChat[]) {
   if (!changed) return;
   writeChats(
     userId,
-    [...byId.values()]
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, MAX_SAVED_CHATS),
+    [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   );
 }
 
@@ -214,7 +226,10 @@ export function subscribeAiChats(userId: string, listener: () => void) {
     if ((event as CustomEvent<string>).detail === userId) listener();
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.key === aiChatsKey(userId) || event.key === null) listener();
+    if (event.key === aiChatsKey(userId) || event.key === null) {
+      storageSnapshots().delete(userId);
+      listener();
+    }
   };
   window.addEventListener(CHATS_CHANGED, onChange);
   window.addEventListener("storage", onStorage);

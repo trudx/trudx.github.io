@@ -6,6 +6,7 @@ import Popover from "@/components/ui/popover";
 import Select from "@/components/ui/select";
 import Textarea from "@/components/ui/textarea";
 import { AiChatMessage } from "./ai-chat-message";
+import { AiHistoryMore } from "./ai-history-more";
 import { BrowserLogsDialog } from "@/components/browser-logs-dialog";
 
 //* Libraries Imports
@@ -18,6 +19,8 @@ import {
   ChevronDown,
   History,
   Maximize2,
+  Mic,
+  MicOff,
   ImagePlus,
   MessageCircle,
   Plus,
@@ -31,6 +34,7 @@ import {
 //* Hooks Imports
 import { useAiSettings } from "@/hooks/use-ai-settings";
 import { useAiChat } from "@/hooks/use-ai-chat";
+import { useSpeechInput } from "@/hooks/use-speech-input";
 
 //* Types Imports
 import type { ClipboardEvent, FormEvent } from "react";
@@ -52,7 +56,7 @@ const SUGGESTIONS = [
 ];
 
 export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
-  const { settings, userId, saveSettings } = useAiSettings();
+  const { settings, userId, saveSettings, chatHistory } = useAiSettings();
   const {
     entries,
     isRunning,
@@ -68,9 +72,20 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
   const [open, setOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
+  const speech = useSpeechInput(
+    (text) =>
+      setInput((current) =>
+        `${current}${current && !/\s$/.test(current) ? " " : ""}${text}`.slice(0, 12000),
+      ),
+    setNoticeFromSpeech,
+  );
+  function setNoticeFromSpeech(message: string) {
+    setNotice(message);
+  }
   const [images, setImages] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const ready = Boolean(userId && settings.token.trim() && settings.model.trim());
@@ -83,9 +98,9 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
   useEffect(() => {
     if (open || expanded) {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      bottom.current?.scrollIntoView({
+      messages.current?.scrollTo({
+        top: messages.current.scrollHeight,
         behavior: reducedMotion ? "instant" : "smooth",
-        block: "nearest",
       });
     }
   }, [entries, expanded, open]);
@@ -139,6 +154,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
       setNotice(imageUnsupportedMessage(modelName(settings)));
       return;
     }
+    if (speech.listening) speech.stop();
     const content = input;
     const attached = images;
     setInput("");
@@ -264,7 +280,10 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
             </Button>
           }
         />
-        <Popover.PopoverContent align="end" className="max-w-[calc(100vw-2rem)] rounded-xl p-2">
+        <Popover.PopoverContent
+          align="end"
+          className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl p-2"
+        >
           <Popover.PopoverTitle className="px-2 pt-1 text-xs text-muted-foreground">
             Conversas
           </Popover.PopoverTitle>
@@ -302,8 +321,12 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               ))}
             </ul>
           ) : (
-            <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
+            !chatHistory.isLoading &&
+            !chatHistory.error && (
+              <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
+            )
           )}
+          <AiHistoryMore {...chatHistory} />
           {entries.length > 0 && (
             <Button
               variant="ghost"
@@ -378,23 +401,51 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
       </div>
       <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
         <History className="size-3.5 text-muted-foreground" />
-        <select
-          aria-label="Abrir uma das últimas três conversas"
-          value={chatId}
-          disabled={isRunning}
-          onChange={(event) => openConversation(event.target.value)}
-          className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 text-xs"
-        >
-          {!savedChats.some((chat) => chat.id === chatId) && (
-            <option value={chatId}>Nova conversa</option>
-          )}
-          {savedChats.map((chat) => (
-            <option key={chat.id} value={chat.id}>
-              {chat.title}
-            </option>
-          ))}
-        </select>
-        <span className="text-[0.6rem] text-muted-foreground">{savedChats.length}/3 salvas</span>
+        <Popover.PopoverRoot open={historyOpen} onOpenChange={setHistoryOpen}>
+          <Popover.PopoverTrigger
+            render={
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isRunning}
+                className="min-w-0 flex-1 justify-start"
+                aria-label="Abrir conversa"
+              >
+                <span className="truncate">
+                  {savedChats.find((chat) => chat.id === chatId)?.title ?? "Nova conversa"}
+                </span>
+              </Button>
+            }
+          />
+          <Popover.PopoverContent
+            align="start"
+            className="max-h-[50dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto p-2"
+          >
+            <Popover.PopoverTitle className="px-2 text-xs text-muted-foreground">
+              Conversas
+            </Popover.PopoverTitle>
+            {savedChats.map((chat) => (
+              <Button
+                key={chat.id}
+                variant="ghost"
+                size="sm"
+                disabled={isRunning}
+                className={`w-full justify-start ${chat.id === chatId ? "bg-accent" : ""}`}
+                aria-current={chat.id === chatId ? "true" : undefined}
+                onClick={() => {
+                  openConversation(chat.id);
+                  setHistoryOpen(false);
+                }}
+              >
+                <span className="truncate">{chat.title}</span>
+              </Button>
+            ))}
+            {!savedChats.length && !chatHistory.isLoading && !chatHistory.error && (
+              <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
+            )}
+            <AiHistoryMore {...chatHistory} />
+          </Popover.PopoverContent>
+        </Popover.PopoverRoot>
       </div>
       {userId && modelControls}
     </>
@@ -422,6 +473,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               ? `min-h-0 overflow-y-auto overscroll-contain px-2 sm:px-6 ${empty ? "" : "flex-1 pt-8 pb-5"}`
               : "min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4"
           }
+          ref={messages}
           role="log"
           aria-live="polite"
           aria-relevant="additions text"
@@ -596,6 +648,17 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
             >
               <ImagePlus className="size-4" />
             </Button>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              disabled={!ready || !speech.supported}
+              onClick={speech.toggle}
+              aria-label={speech.listening ? "Parar ditado" : "Ditar mensagem"}
+              title={speech.supported ? "Ditar mensagem" : "Ditado indisponível neste navegador"}
+            >
+              {speech.listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </Button>
             <Textarea
               ref={composer}
               id="ai-chat-input"
@@ -661,14 +724,57 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
 
   if (expanded) {
     return (
-      <section className="flex h-[calc(100dvh-6.5rem)] min-h-[24rem] flex-col sm:h-[calc(100dvh-7rem)] lg:h-dvh">
-        {content}
+      <section className="flex h-[calc(100dvh-6.5rem)] min-h-0 overflow-hidden sm:h-[calc(100dvh-7rem)] lg:h-dvh">
+        <aside
+          aria-label="Histórico de conversas"
+          className="hidden w-60 shrink-0 flex-col border-r py-3 pr-2 lg:flex"
+        >
+          <Button
+            variant="ghost"
+            disabled={isRunning}
+            className="justify-start"
+            onClick={newConversation}
+          >
+            <Plus className="size-4" /> Nova conversa
+          </Button>
+          <div className="min-h-0 flex-1 overflow-y-auto py-2">
+            {savedChats.length
+              ? savedChats.map((chat) => (
+                  <Button
+                    key={chat.id}
+                    variant="ghost"
+                    size="sm"
+                    disabled={isRunning}
+                    className={`w-full justify-start ${chat.id === chatId ? "bg-accent" : ""}`}
+                    aria-current={chat.id === chatId ? "true" : undefined}
+                    title={chat.title}
+                    onClick={() => openConversation(chat.id)}
+                  >
+                    <span className="truncate">{chat.title}</span>
+                  </Button>
+                ))
+              : !chatHistory.isLoading &&
+                !chatHistory.error && (
+                  <p className="px-3 py-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
+                )}
+            <AiHistoryMore {...chatHistory} />
+          </div>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">{content}</div>
       </section>
     );
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen} modal={false} disablePointerDismissal>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && speech.listening) speech.stop();
+        setOpen(next);
+      }}
+      modal={false}
+      disablePointerDismissal
+    >
       <Dialog.Trigger
         render={
           <Button

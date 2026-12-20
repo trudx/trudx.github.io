@@ -3,6 +3,9 @@
 //* Libraries Imports
 import { useEffect, useState } from "react";
 
+//* Hooks Imports
+import { useAiChatHistory } from "@/hooks/use-ai-chat-history";
+
 //* Services Imports
 import { supabase } from "@/hooks/supabase";
 
@@ -14,13 +17,10 @@ import type { AiSettings } from "@/lib/ai/types";
 import { AiContext } from "@/lib/ai/context";
 import { DEFAULT_AI_SETTINGS, parseAiSettings } from "@/lib/ai/models";
 import { aiStorageKey, readAiSettings, writeAiSettings } from "@/lib/ai/settings-store";
-import { mergeRemoteAiChats, readAiChats } from "@/lib/ai/chat-store";
 import {
   deleteRemoteAiSettings,
   fetchRemoteAiSettings,
-  fetchRemoteChats,
   pushRemoteAiSettings,
-  pushRemoteChat,
 } from "@/lib/ai/remote-store";
 import { getApiErrorMessage } from "@/lib/api-error";
 import { captureBrowserLogs } from "@/lib/browser-logs";
@@ -29,6 +29,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AiSettings>({ ...DEFAULT_AI_SETTINGS });
   const [isLoading, setIsLoading] = useState(true);
+  const chatHistory = useAiChatHistory(userId);
 
   useEffect(() => {
     let active = true;
@@ -64,8 +65,7 @@ export function AiProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", handleStorage);
   }, [userId]);
 
-  // A conta é a fonte da verdade: traz configuração e conversas de outros dispositivos e, na
-  // primeira vez, sobe o que só existia neste navegador.
+  // A conta é a fonte da verdade para a configuração entre dispositivos.
   useEffect(() => {
     if (!userId) return;
     let active = true;
@@ -81,14 +81,6 @@ export function AiProvider({ children }: { children: ReactNode }) {
         } else {
           const local = readAiSettings(id);
           if (local.token) await pushRemoteAiSettings(id, local);
-        }
-
-        const remoteChats = await fetchRemoteChats(id);
-        if (!active) return;
-        if (remoteChats.length === 0) {
-          for (const chat of readAiChats(id)) await pushRemoteChat(id, chat);
-        } else {
-          mergeRemoteAiChats(id, remoteChats);
         }
       } catch (error) {
         console.error("Erro ao sincronizar a IA com a conta:", error);
@@ -134,7 +126,9 @@ export function AiProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AiContext.Provider value={{ userId, settings, isLoading, saveSettings, clearSettings }}>
+    <AiContext.Provider
+      value={{ userId, settings, isLoading, saveSettings, clearSettings, chatHistory }}
+    >
       {children}
     </AiContext.Provider>
   );

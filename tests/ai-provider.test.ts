@@ -103,6 +103,17 @@ describe("configuração da IA", () => {
 });
 
 describe("adaptadores de provedores", () => {
+  it("configura Venice com o modelo e transporte compatíveis", () => {
+    const venice = switchAiProvider({ ...settings, tokens: { venice: "venice-key" } }, "venice");
+    assert.equal(venice.token, "venice-key");
+    assert.equal(venice.model, "deepseek-v4-1-flash-1017-uncensored");
+    assert.equal(AI_PROVIDERS.venice.endpoint, "https://api.venice.ai/api/v1/chat/completions");
+    assert.equal(modelAcceptsImages(venice), true);
+    const body = buildAiRequest(venice, [{ role: "user", content: "Olá" }], [], "Instruções");
+    assert.equal(body.model, venice.model);
+    assert.ok(Array.isArray(body.messages));
+  });
+
   it("conecta ao DeepSeek direto com token próprio e preserva raciocínio entre chamadas", async () => {
     const deepseek: AiSettings = {
       provider: "deepseek",

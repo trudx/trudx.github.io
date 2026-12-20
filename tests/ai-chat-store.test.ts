@@ -23,7 +23,7 @@ function entry(content: string, role: "user" | "assistant" = "user"): ChatEntry 
   return { id: crypto.randomUUID(), role, content };
 }
 
-describe("últimas três conversas", () => {
+describe("histórico de conversas", () => {
   it("restaura gráficos salvos e exporta seus dados em Markdown", async () => {
     await withLocalStorage(() => {
       const chart = parseChatVisual("render_chart", {
@@ -64,7 +64,7 @@ describe("últimas três conversas", () => {
     );
   });
 
-  it("persiste três por conta e remove a mais antiga quando chega uma quarta", async () => {
+  it("mantém mais de três conversas por conta", async () => {
     await withLocalStorage((values) => {
       const ids: string[] = [];
       for (let index = 0; index < 4; index++) {
@@ -77,10 +77,10 @@ describe("últimas três conversas", () => {
         saveAiChat("user", chat);
       }
       const saved = readAiChats("user");
-      assert.equal(saved.length, 3);
+      assert.equal(saved.length, 4);
       assert.deepEqual(
         saved.map((chat) => chat.id),
-        ids.slice(1).reverse(),
+        ids.reverse(),
       );
       assert.equal(JSON.parse(values.get(aiChatsKey("user"))!).length, 3);
       assert.deepEqual(readAiChats("other-user"), []);
@@ -104,7 +104,7 @@ describe("últimas três conversas", () => {
     });
   });
 
-  it("limita mensagens e tamanho; conversa vazia não remove uma conversa salva", async () => {
+  it("preserva mensagens antigas; conversa vazia não remove uma conversa salva", async () => {
     await withLocalStorage(() => {
       const chat = {
         ...newAiChat(),
@@ -114,8 +114,8 @@ describe("últimas três conversas", () => {
       saveAiChat("user", newAiChat());
       const saved = readAiChats("user");
       assert.equal(saved.length, 1);
-      assert.equal(saved[0].entries.length, 40);
-      assert.ok(saved[0].entries[0].content.startsWith("10:"));
+      assert.equal(saved[0].entries.length, 50);
+      assert.ok(saved[0].entries[0].content.startsWith("0:"));
       assert.equal(saved[0].entries[0].content.length, 4000);
       assert.ok((restoredChatContext(saved[0].entries)[0].content?.length ?? 0) < 49000);
     });

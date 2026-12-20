@@ -36,6 +36,14 @@ export const AI_PROVIDERS = {
       { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", vision: true },
     ],
   },
+  venice: {
+    name: "Venice AI",
+    endpoint: "https://api.venice.ai/api/v1/chat/completions",
+    keyUrl: "https://venice.ai/settings/api",
+    models: [
+      { id: "deepseek-v4-1-flash-1017-uncensored", name: "DeepSeek V4.1 Flash 1017", vision: true },
+    ],
+  },
   deepseek: {
     name: "DeepSeek",
     endpoint: "https://api.deepseek.com/chat/completions",

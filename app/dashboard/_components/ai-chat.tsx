@@ -19,7 +19,7 @@ export function AiChat({ children }: { children: ReactNode }) {
     <main
       className={
         expanded
-          ? "min-w-0 flex-1 px-2 pt-1 sm:px-5 lg:pt-0"
+          ? "min-h-0 min-w-0 flex-1 overflow-hidden px-2 pt-1 sm:px-5 lg:pt-0"
           : "min-w-0 flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
       }
     >
