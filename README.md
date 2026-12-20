@@ -111,7 +111,7 @@ continuam em `/functions/v1/mcp`.
 
 ### Pré-requisitos
 
-- Node.js 20 ou superior.
+- Node.js 22.13 ou superior.
 - Um projeto Supabase configurado.
 
 ### Instalação
@@ -120,11 +120,12 @@ continuam em `/functions/v1/mcp`.
 npm install
 ```
 
-Crie um arquivo `.env` a partir do `.env.example`:
+Crie um arquivo `.env` a partir do `.env.example`. Abra **Connect** no painel do
+projeto Supabase e copie a URL completa do projeto e a chave publicável:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=seu_project_url
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sua_publishable_key
+NEXT_PUBLIC_SUPABASE_URL=https://seu-projeto.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
 Inicie o ambiente de desenvolvimento:
@@ -137,12 +138,12 @@ A aplicação ficará disponível em `http://localhost:3000`.
 
 ## Scripts
 
-| Comando         | Uso                                  |
-| --------------- | ------------------------------------ |
-| `npm run dev`   | Inicia o servidor de desenvolvimento |
-| `npm run build` | Gera o build de produção             |
-| `npm run start` | Executa o build de produção          |
-| `npm run lint`  | Executa o ESLint                     |
+| Comando         | Uso                                         |
+| --------------- | ------------------------------------------- |
+| `npm run dev`   | Inicia o servidor de desenvolvimento        |
+| `npm run build` | Gera o build de produção                    |
+| `npm run start` | Serve o site estático de `out/` após o build |
+| `npm run lint`  | Executa o ESLint                            |
 
 ## Organização do código
 
@@ -172,7 +173,7 @@ public/               Arquivos estáticos
 | `input-otp`                           | Componentes para entrada de códigos OTP.                                       |
 | `lucide-react`                        | Biblioteca de ícones React.                                                    |
 | `next`                                | Framework principal da aplicação.                                              |
-| `next-themes`                         | Gerenciamento de tema para componentes compatíveis.                            |
+| `@teispace/next-themes`               | Tema persistido no navegador e aplicado pelo App Router antes da hidratação.  |
 | `react`                               | Biblioteca de construção da interface.                                         |
 | `react-day-picker`                    | Seletor de datas.                                                              |
 | `react-dom`                           | Renderização do React no navegador.                                            |
