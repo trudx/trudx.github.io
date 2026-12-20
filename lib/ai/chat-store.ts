@@ -40,8 +40,17 @@ const chatSchema = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   entries: z.array(entrySchema),
+  pinned: z.boolean().optional(),
 });
 export type SavedAiChat = z.infer<typeof chatSchema>;
+
+function compareChats(a: SavedAiChat, b: SavedAiChat) {
+  return (
+    Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+    b.updatedAt.localeCompare(a.updatedAt) ||
+    b.id.localeCompare(a.id)
+  );
+}
 
 export function parseSavedAiChat(value: unknown): SavedAiChat | null {
   const parsed = chatSchema.safeParse(value);
@@ -61,7 +70,7 @@ export function parseSavedAiChats(serialized: string | null): SavedAiChat[] {
         const parsed = chatSchema.safeParse(value);
         return parsed.success ? [parsed.data] : [];
       })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      .sort(compareChats);
   } catch {
     return [];
   }
@@ -184,13 +193,15 @@ export function saveAiChat(userId: string, chat: SavedAiChat) {
       detail: activity.detail ? redactDiagnostic(activity.detail).slice(0, 400) : undefined,
     })),
   }));
+  const existing = readAiChats(userId).find((item) => item.id === chat.id);
   const saved = chatSchema.parse({
     ...chat,
+    pinned: chat.pinned ?? existing?.pinned ?? false,
     title: redactDiagnostic(chat.title).slice(0, 80),
     entries,
   });
   const chats = [saved, ...readAiChats(userId).filter((current) => current.id !== saved.id)].sort(
-    (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+    compareChats,
   );
   writeChats(userId, chats);
 }
@@ -202,15 +213,25 @@ export function mergeRemoteAiChats(userId: string, remote: SavedAiChat[]) {
   let changed = false;
   for (const chat of remote) {
     const current = byId.get(chat.id);
-    if (!current || chat.updatedAt > current.updatedAt) {
+    if (
+      !current ||
+      chat.updatedAt > current.updatedAt ||
+      (chat.updatedAt === current.updatedAt && chat.pinned !== current.pinned)
+    ) {
       byId.set(chat.id, chat);
       changed = true;
     }
   }
   if (!changed) return;
+  writeChats(userId, [...byId.values()].sort(compareChats));
+}
+
+export function setAiChatPinned(userId: string, id: string, pinned: boolean) {
   writeChats(
     userId,
-    [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    readAiChats(userId)
+      .map((chat) => (chat.id === id ? { ...chat, pinned } : chat))
+      .sort(compareChats),
   );
 }
 

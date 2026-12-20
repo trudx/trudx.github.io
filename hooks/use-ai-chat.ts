@@ -30,10 +30,11 @@ import {
   restoredChatContext,
   restoreChatEntries,
   saveAiChat,
+  setAiChatPinned,
   savedAiChatsSnapshot,
   subscribeAiChats,
 } from "@/lib/ai/chat-store";
-import { deleteRemoteChat, pushRemoteChat } from "@/lib/ai/remote-store";
+import { deleteRemoteChat, pushRemoteChat, setRemoteChatPinned } from "@/lib/ai/remote-store";
 import { createDiagnosticLogger } from "@/lib/browser-logs";
 import { modelAcceptsImages } from "@/lib/ai/models";
 import { MAX_CHAT_IMAGES } from "@/lib/ai/images";
@@ -58,6 +59,9 @@ export function useAiChat() {
   const serializedChats = useSyncExternalStore(subscribe, snapshot, () => "");
   const savedChats = useMemo(() => parseSavedAiChats(serializedChats), [serializedChats]);
   const controller = useRef<AbortController | null>(null);
+  const pendingSync = useRef(new Map<string, Promise<void>>());
+  const deleting = useRef(new Set<string>());
+  const pinning = useRef(new Set<string>());
   const mounted = useRef(true);
   const configuration = useRef(`${settings.provider}:${settings.model}`);
   const dispatch = useMemo(
@@ -114,14 +118,29 @@ export function useAiChat() {
     if (!userId || !entries.length) return;
     const timer = setTimeout(() => {
       const saved = readAiChats(userId).find((chat) => chat.id === chatId);
-      if (saved)
-        pushRemoteChat(userId, saved).catch((error) => {
-          console.error("Erro ao sincronizar a conversa com a conta:", error);
-          if (mounted.current)
-            setStorageError(
-              "Não foi possível salvar a conversa na conta. Confira a conexão antes de sair.",
-            );
-        });
+      if (saved && !deleting.current.has(chatId) && !pinning.current.has(chatId)) {
+        const previous = pendingSync.current.get(chatId) ?? Promise.resolve();
+        const pending = previous
+          .catch(() => {})
+          .then(() => {
+            if (!deleting.current.has(chatId) && !pinning.current.has(chatId))
+              return pushRemoteChat(
+                userId,
+                readAiChats(userId).find((chat) => chat.id === chatId) ?? saved,
+              );
+          })
+          .catch((error) => {
+            console.error("Erro ao sincronizar a conversa com a conta:", error);
+            if (mounted.current)
+              setStorageError(
+                "Não foi possível salvar a conversa na conta. Confira a conexão antes de sair.",
+              );
+          })
+          .finally(() => {
+            if (pendingSync.current.get(chatId) === pending) pendingSync.current.delete(chatId);
+          });
+        pendingSync.current.set(chatId, pending);
+      }
     }, 1500);
     return () => clearTimeout(timer);
   }, [entries, userId, chatId]);
@@ -298,20 +317,43 @@ export function useAiChat() {
     return true;
   }
 
-  function clearConversation() {
-    if (controller.current) return;
+  async function deleteConversation(id: string) {
+    if (controller.current || !userId || pinning.current.has(id)) return;
+    deleting.current.add(id);
     try {
-      if (userId) {
-        deleteAiChat(userId, chatId);
-        deleteRemoteChat(userId, chatId).catch((error) =>
-          console.error("Erro ao excluir a conversa da conta:", error),
-        );
-      }
+      await pendingSync.current.get(id);
+      await deleteRemoteChat(userId, id);
+      deleteAiChat(userId, id);
+      if (id === chatId) newConversation();
+      setStorageError(null);
     } catch {
-      setStorageError("Não foi possível excluir a conversa salva.");
-      return;
+      setStorageError("Não foi possível excluir a conversa da conta.");
+    } finally {
+      deleting.current.delete(id);
     }
-    newConversation();
+  }
+
+  function clearConversation() {
+    void deleteConversation(chatId);
+  }
+
+  async function togglePinned(id: string) {
+    if (!userId || controller.current || deleting.current.has(id) || pinning.current.has(id))
+      return;
+    const chat = readAiChats(userId).find((item) => item.id === id);
+    if (!chat) return;
+    pinning.current.add(id);
+    try {
+      await pendingSync.current.get(id);
+      await pushRemoteChat(userId, readAiChats(userId).find((item) => item.id === id) ?? chat);
+      await setRemoteChatPinned(userId, id, !chat.pinned);
+      setAiChatPinned(userId, id, !chat.pinned);
+      setStorageError(null);
+    } catch {
+      setStorageError("Não foi possível atualizar a fixação da conversa.");
+    } finally {
+      pinning.current.delete(id);
+    }
   }
 
   function newConversation() {
@@ -342,6 +384,8 @@ export function useAiChat() {
     send,
     stop: () => controller.current?.abort(),
     clearConversation,
+    deleteConversation,
+    togglePinned,
     newConversation,
     openConversation,
     savedChats,

@@ -63,6 +63,7 @@ export async function pushRemoteChat(userId: string, chat: SavedAiChat) {
     id: chat.id,
     user_id: userId,
     titulo: chat.title,
+    fixada: chat.pinned ?? false,
     entradas: chat.entries,
     created_at: chat.createdAt,
     updated_at: chat.updatedAt,
@@ -73,4 +74,16 @@ export async function pushRemoteChat(userId: string, chat: SavedAiChat) {
 export async function deleteRemoteChat(userId: string, id: string) {
   const { error } = await supabase.from(CHATS_TABLE).delete().eq("user_id", userId).eq("id", id);
   if (error) throw error;
+}
+
+export async function setRemoteChatPinned(userId: string, id: string, pinned: boolean) {
+  const { data, error } = await supabase
+    .from(CHATS_TABLE)
+    .update({ fixada: pinned })
+    .eq("user_id", userId)
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("Conversa não encontrada.");
 }

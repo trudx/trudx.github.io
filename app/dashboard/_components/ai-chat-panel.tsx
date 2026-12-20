@@ -7,6 +7,8 @@ import Select from "@/components/ui/select";
 import Textarea from "@/components/ui/textarea";
 import { AiChatMessage } from "./ai-chat-message";
 import { AiHistoryMore } from "./ai-history-more";
+import { AiHistoryItem } from "./ai-history-item";
+import { AiBalance } from "./ai-balance";
 import { BrowserLogsDialog } from "@/components/browser-logs-dialog";
 
 //* Libraries Imports
@@ -63,6 +65,8 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
     send,
     stop,
     clearConversation,
+    deleteConversation,
+    togglePinned,
     newConversation,
     openConversation,
     savedChats,
@@ -266,83 +270,83 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
         </Popover.PopoverContent>
       </Popover.PopoverRoot>
 
-      <Popover.PopoverRoot open={historyOpen} onOpenChange={setHistoryOpen}>
-        <Popover.PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="rounded-full text-muted-foreground"
-              aria-label="Histórico de conversas"
-              title="Histórico de conversas"
-            >
-              <History className="size-[1.05rem]" aria-hidden="true" />
-            </Button>
-          }
-        />
-        <Popover.PopoverContent
-          align="end"
-          className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl p-2"
-        >
-          <Popover.PopoverTitle className="px-2 pt-1 text-xs text-muted-foreground">
-            Conversas
-          </Popover.PopoverTitle>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={isRunning}
-            className="justify-start"
-            onClick={() => {
-              newConversation();
-              setHistoryOpen(false);
-            }}
+      <div className="flex items-center">
+        <AiBalance key={settings.provider} settings={settings} />
+        <Popover.PopoverRoot open={historyOpen} onOpenChange={setHistoryOpen}>
+          <Popover.PopoverTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="rounded-full text-muted-foreground"
+                aria-label="Histórico de conversas"
+                title="Histórico de conversas"
+              >
+                <History className="size-[1.05rem]" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <Popover.PopoverContent
+            align="end"
+            className="max-h-[70dvh] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl p-2"
           >
-            <Plus className="size-4" /> Nova conversa
-          </Button>
-          {savedChats.length ? (
-            <ul className="space-y-0.5">
-              {savedChats.map((chat) => (
-                <li key={chat.id}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`w-full justify-start ${chat.id === chatId ? "bg-accent" : ""}`}
-                    aria-current={chat.id === chatId ? "true" : undefined}
-                    disabled={isRunning}
-                    title={chat.title}
-                    onClick={() => {
-                      openConversation(chat.id);
-                      setHistoryOpen(false);
-                    }}
-                  >
-                    <span className="min-w-0 truncate">{chat.title}</span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            !chatHistory.isLoading &&
-            !chatHistory.error && (
-              <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
-            )
-          )}
-          <AiHistoryMore {...chatHistory} />
-          {entries.length > 0 && (
+            <Popover.PopoverTitle className="px-2 pt-1 text-xs text-muted-foreground">
+              Conversas
+            </Popover.PopoverTitle>
             <Button
               variant="ghost"
               size="sm"
               disabled={isRunning}
-              className="justify-start text-muted-foreground"
+              className="justify-start"
               onClick={() => {
-                clearConversation();
+                newConversation();
                 setHistoryOpen(false);
               }}
             >
-              <Trash2 className="size-3.5" /> Excluir conversa atual
+              <Plus className="size-4" /> Nova conversa
             </Button>
-          )}
-        </Popover.PopoverContent>
-      </Popover.PopoverRoot>
+            {savedChats.length ? (
+              <ul className="space-y-0.5">
+                {savedChats.map((chat) => (
+                  <li key={chat.id}>
+                    <AiHistoryItem
+                      chat={chat}
+                      active={chat.id === chatId}
+                      disabled={isRunning}
+                      onOpen={() => {
+                        openConversation(chat.id);
+                        setHistoryOpen(false);
+                      }}
+                      onTogglePinned={() => void togglePinned(chat.id)}
+                      onDelete={() => void deleteConversation(chat.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              !chatHistory.isLoading &&
+              !chatHistory.error && (
+                <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
+              )
+            )}
+            <AiHistoryMore {...chatHistory} />
+            {entries.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isRunning}
+                className="justify-start text-muted-foreground"
+                onClick={() => {
+                  clearConversation();
+                  setHistoryOpen(false);
+                }}
+              >
+                <Trash2 className="size-3.5" /> Excluir conversa atual
+              </Button>
+            )}
+          </Popover.PopoverContent>
+        </Popover.PopoverRoot>
+      </div>
     </header>
   ) : (
     <>
@@ -367,6 +371,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           <Plus className="size-4" />
         </Button>
         <BrowserLogsDialog compact />
+        <AiBalance key={settings.provider} settings={settings} />
         <Button
           type="button"
           size="icon-sm"
@@ -425,20 +430,18 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               Conversas
             </Popover.PopoverTitle>
             {savedChats.map((chat) => (
-              <Button
+              <AiHistoryItem
                 key={chat.id}
-                variant="ghost"
-                size="sm"
+                chat={chat}
+                active={chat.id === chatId}
                 disabled={isRunning}
-                className={`w-full justify-start ${chat.id === chatId ? "bg-accent" : ""}`}
-                aria-current={chat.id === chatId ? "true" : undefined}
-                onClick={() => {
+                onOpen={() => {
                   openConversation(chat.id);
                   setHistoryOpen(false);
                 }}
-              >
-                <span className="truncate">{chat.title}</span>
-              </Button>
+                onTogglePinned={() => void togglePinned(chat.id)}
+                onDelete={() => void deleteConversation(chat.id)}
+              />
             ))}
             {!savedChats.length && !chatHistory.isLoading && !chatHistory.error && (
               <p className="px-2 text-xs text-muted-foreground">Nenhuma conversa salva.</p>
@@ -740,18 +743,15 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
           <div className="min-h-0 flex-1 overflow-y-auto py-2">
             {savedChats.length
               ? savedChats.map((chat) => (
-                  <Button
+                  <AiHistoryItem
                     key={chat.id}
-                    variant="ghost"
-                    size="sm"
+                    chat={chat}
+                    active={chat.id === chatId}
                     disabled={isRunning}
-                    className={`w-full justify-start ${chat.id === chatId ? "bg-accent" : ""}`}
-                    aria-current={chat.id === chatId ? "true" : undefined}
-                    title={chat.title}
-                    onClick={() => openConversation(chat.id)}
-                  >
-                    <span className="truncate">{chat.title}</span>
-                  </Button>
+                    onOpen={() => openConversation(chat.id)}
+                    onTogglePinned={() => void togglePinned(chat.id)}
+                    onDelete={() => void deleteConversation(chat.id)}
+                  />
                 ))
               : !chatHistory.isLoading &&
                 !chatHistory.error && (

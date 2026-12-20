@@ -10,6 +10,7 @@ import {
 } from "../lib/browser-logs.ts";
 import { AiRequestError, describeAiTransportFailure } from "../lib/ai/request-error.ts";
 import { aiRequestEndpoint } from "../lib/ai/transport.ts";
+import { readAiStream } from "../lib/ai/stream.ts";
 
 type JsonObject = Record<string, unknown>;
 
@@ -196,11 +197,13 @@ export async function requestAi(
   instructions: string,
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
+  onText?: (text: string) => void,
 ): Promise<AiMessage> {
   try {
-    return await requestAiOnce(settings, messages, tools, instructions, signal, fetcher);
+    return await requestAiOnce(settings, messages, tools, instructions, signal, fetcher, onText);
   } catch (error) {
     if (
+      Boolean(onText) ||
       settings.provider !== "deepseek" ||
       signal.aborted ||
       !(error instanceof AiRequestError) ||
@@ -208,7 +211,7 @@ export async function requestAi(
       error.status !== 200
     )
       throw error;
-    return requestAiOnce(settings, messages, tools, instructions, signal, fetcher);
+    return requestAiOnce(settings, messages, tools, instructions, signal, fetcher, onText);
   }
 }
 
@@ -219,6 +222,7 @@ async function requestAiOnce(
   instructions: string,
   signal: AbortSignal,
   fetcher: typeof fetch,
+  onText?: (text: string) => void,
 ): Promise<AiMessage> {
   settings = { ...settings, token: settings.token.trim(), model: settings.model.trim() };
   if (!settings.token.trim() || !settings.model.trim())
@@ -260,7 +264,10 @@ async function requestAiOnce(
     120000,
   );
   try {
-    const body = JSON.stringify(buildAiRequest(settings, messages, tools, instructions));
+    const body = JSON.stringify({
+      ...buildAiRequest(settings, messages, tools, instructions),
+      ...(onText ? { stream: true } : {}),
+    });
     let response: Response;
     try {
       response = await fetcher(endpoint, {
@@ -302,8 +309,17 @@ async function requestAiOnce(
     let data: unknown;
     let responseBody: string | undefined;
     try {
-      responseBody = await response.text();
-      data = JSON.parse(responseBody);
+      if (
+        onText &&
+        response.ok &&
+        response.body &&
+        response.headers.get("content-type")?.includes("text/event-stream")
+      ) {
+        data = await readAiStream(response.body, settings.provider, onText);
+      } else {
+        responseBody = await response.text();
+        data = JSON.parse(responseBody);
+      }
     } catch (error) {
       if (signal.aborted) throw error;
       if (requestController.signal.aborted) {
@@ -346,18 +362,17 @@ async function requestAiOnce(
     }
     if (!response.ok || object(data).error) {
       const detail = object(object(data).error).message;
-      const message =
-        response.ok
-          ? "O provedor informou um erro ao gerar a resposta."
-          : response.status === 401
-            ? "Token inválido. Confira a chave do provedor."
-            : response.status === 403
-              ? "O provedor negou acesso. Confira as permissões do token, modelo e região da conta."
-              : response.status === 402
-                ? "A conta do provedor está sem créditos. Confira o saldo da API."
-                : response.status === 429
-                  ? "O provedor atingiu o limite de uso ou de créditos. Confira sua conta e tente novamente."
-                  : "O provedor recusou a solicitação.";
+      const message = response.ok
+        ? "O provedor informou um erro ao gerar a resposta."
+        : response.status === 401
+          ? "Token inválido. Confira a chave do provedor."
+          : response.status === 403
+            ? "O provedor negou acesso. Confira as permissões do token, modelo e região da conta."
+            : response.status === 402
+              ? "A conta do provedor está sem créditos. Confira o saldo da API."
+              : response.status === 429
+                ? "O provedor atingiu o limite de uso ou de créditos. Confira sua conta e tente novamente."
+                : "O provedor recusou a solicitação.";
       const safeDetail =
         typeof detail === "string" ? redactDiagnostic(detail, [settings.token]).slice(0, 700) : "";
       const failure = new AiRequestError(

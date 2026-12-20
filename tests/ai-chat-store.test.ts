@@ -15,6 +15,7 @@ import {
   restoredChatContext,
   restoreChatEntries,
   saveAiChat,
+  setAiChatPinned,
 } from "../lib/ai/chat-store.ts";
 import { withLocalStorage } from "./helpers/local-storage.ts";
 import { chatVisualToMarkdown, parseChatVisual } from "../lib/ai/visuals.ts";
@@ -118,6 +119,31 @@ describe("histórico de conversas", () => {
       assert.ok(saved[0].entries[0].content.startsWith("0:"));
       assert.equal(saved[0].entries[0].content.length, 4000);
       assert.ok((restoredChatContext(saved[0].entries)[0].content?.length ?? 0) < 49000);
+    });
+  });
+
+  it("mantém fixadas no topo mesmo depois de atualizar conversas", async () => {
+    await withLocalStorage(() => {
+      const older = {
+        ...newAiChat(),
+        updatedAt: "2026-10-20T12:00:00.000Z",
+        entries: [entry("Antiga")],
+      };
+      const newer = {
+        ...newAiChat(),
+        updatedAt: "2026-10-21T12:00:00.000Z",
+        entries: [entry("Nova")],
+      };
+      saveAiChat("pinned-user", older);
+      saveAiChat("pinned-user", newer);
+      setAiChatPinned("pinned-user", older.id, true);
+      saveAiChat("pinned-user", { ...newer, entries: [entry("Atualizada")] });
+      assert.deepEqual(
+        readAiChats("pinned-user").map((chat) => chat.id),
+        [older.id, newer.id],
+      );
+      setAiChatPinned("pinned-user", older.id, false);
+      assert.equal(readAiChats("pinned-user")[0].id, newer.id);
     });
   });
 

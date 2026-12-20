@@ -63,7 +63,15 @@ export async function runAiTurn({
       currentRound = round;
       signal.throwIfAborted();
       await assertSession();
-      const response = await request(settings, messages, tools, instructions, signal);
+      const response = await request(
+        settings,
+        messages,
+        tools,
+        instructions,
+        signal,
+        undefined,
+        onText,
+      );
       signal.throwIfAborted();
       await assertSession();
       messages.push(response);
