@@ -6,6 +6,7 @@ import Popover from "@/components/ui/popover";
 import Select from "@/components/ui/select";
 import Textarea from "@/components/ui/textarea";
 import { AiChatMessage } from "./ai-chat-message";
+import { AiDictationStatus } from "./ai-dictation-status";
 import { AiHistoryMore } from "./ai-history-more";
 import { AiHistoryItem } from "./ai-history-item";
 import { AiBalance } from "./ai-balance";
@@ -158,7 +159,10 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
       setNotice(imageUnsupportedMessage(modelName(settings)));
       return;
     }
-    if (speech.listening) speech.stop();
+    if (speech.listening) {
+      speech.stop();
+      return;
+    }
     const content = input;
     const attached = images;
     setInput("");
@@ -589,6 +593,9 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               {notice}
             </p>
           )}
+          {speech.state !== "idle" && (
+            <AiDictationStatus state={speech.state} interim={speech.interim} onStop={speech.stop} />
+          )}
           {Boolean(images.length) && (
             <div className="flex flex-wrap gap-1.5">
               {images.map((url, index) => (
@@ -655,8 +662,11 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               type="button"
               size="icon"
               variant="ghost"
-              disabled={!ready || !speech.supported}
-              onClick={speech.toggle}
+              disabled={!ready || isRunning || speech.listening}
+              onClick={() => {
+                setNotice(null);
+                speech.toggle();
+              }}
               aria-label={speech.listening ? "Parar ditado" : "Ditar mensagem"}
               title={speech.supported ? "Ditar mensagem" : "Ditado indisponível neste navegador"}
             >
@@ -701,7 +711,7 @@ export function AiChatPanel({ expanded = false }: { expanded?: boolean }) {
               <Button
                 type="submit"
                 size="icon"
-                disabled={!ready || (!input.trim() && !images.length)}
+                disabled={!ready || speech.listening || (!input.trim() && !images.length)}
                 className={expanded ? "shrink-0 rounded-full" : undefined}
                 aria-label="Enviar mensagem"
               >
