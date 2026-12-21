@@ -51,6 +51,13 @@ describe("configuração da IA", () => {
       assert.equal(new URL(provider.endpoint).protocol, "https:");
   });
 
+  it("valida e preserva o limite de tokens configurado", () => {
+    assert.equal(parseAiSettings({ ...settings, turnTokenLimit: 250_000 }).turnTokenLimit, 250_000);
+    assert.equal(parseAiSettings({ ...settings, turnTokenLimit: 0 }).turnTokenLimit, 0);
+    assert.equal(parseAiSettings({ ...settings, turnTokenLimit: -1 }).turnTokenLimit, undefined);
+    assert.equal(parseAiSettings({ ...settings, turnTokenLimit: 1.5 }).turnTokenLimit, undefined);
+  });
+
   it("guarda um token por provedor e troca de provedor sem perder os demais", () => {
     const parsed = parseAiSettings({
       provider: "openai",

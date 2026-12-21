@@ -76,8 +76,14 @@ export function AiProvider({ children }: { children: ReactNode }) {
         const remoteSettings = await fetchRemoteAiSettings(id);
         if (!active) return;
         if (remoteSettings) {
-          writeAiSettings(id, remoteSettings);
-          setSettings(remoteSettings);
+          // O limite fica neste navegador; as credenciais continuam sincronizadas na conta.
+          const local = readAiSettings(id);
+          const merged = {
+            ...remoteSettings,
+            ...(local.turnTokenLimit !== undefined ? { turnTokenLimit: local.turnTokenLimit } : {}),
+          };
+          writeAiSettings(id, merged);
+          setSettings(merged);
         } else {
           const local = readAiSettings(id);
           if (local.token) await pushRemoteAiSettings(id, local);

@@ -52,6 +52,9 @@ export function AiSettingsSetting() {
     try {
       if (!draft.token.trim() || !draft.model.trim())
         throw new Error("Informe o token e o modelo.");
+      const limit = draft.turnTokenLimit ?? 100_000;
+      if (!Number.isSafeInteger(limit) || limit < 0 || limit > 100_000_000)
+        throw new Error("Informe um limite inteiro entre 0 e 100.000.000 de tokens.");
       await saveSettings(draft);
       toast.success("Configuração da IA salva na sua conta");
     } catch (error) {
@@ -221,6 +224,30 @@ export function AiSettingsSetting() {
                 {showToken ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
               </Button>
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ai-turn-token-limit">Limite de tokens por mensagem</Label>
+            <Input
+              id="ai-turn-token-limit"
+              type="number"
+              min={0}
+              max={100_000_000}
+              step={1}
+              required
+              value={Number.isNaN(draft.turnTokenLimit) ? "" : (draft.turnTokenLimit ?? 100_000)}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  turnTokenLimit:
+                    event.target.value === "" ? Number.NaN : Number(event.target.value),
+                }))
+              }
+            />
+            <p className="text-xs text-muted-foreground">
+              Soma a entrada e a saída informadas pelo provedor em cada rodada. Use 0 para
+              desativar. A verificação acontece após cada resposta e o consumo pode ultrapassar o
+              limite. Esta preferência vale neste navegador.
+            </p>
           </div>
           <div className="rounded-lg border bg-muted/40 p-3 text-xs leading-5 text-muted-foreground">
             <p>

@@ -123,5 +123,11 @@ export function parseAiSettings(value: unknown): AiSettings {
         : AI_PROVIDERS[provider].models[0].id,
     token,
     tokens,
+    ...(typeof data.turnTokenLimit === "number" &&
+    Number.isSafeInteger(data.turnTokenLimit) &&
+    data.turnTokenLimit >= 0 &&
+    data.turnTokenLimit <= 100_000_000
+      ? { turnTokenLimit: data.turnTokenLimit }
+      : {}),
   };
 }

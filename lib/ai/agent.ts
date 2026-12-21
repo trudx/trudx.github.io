@@ -70,9 +70,10 @@ export async function runAiTurn({
   let reportedTokens = 0;
   try {
     for (let round = 0; ; round++) {
-      if (reportedTokens >= 100000)
+      const tokenLimit = settings.turnTokenLimit ?? 100_000;
+      if (tokenLimit > 0 && reportedTokens >= tokenLimit)
         throw new Error(
-          "Limite de 100 mil tokens informados pelo provedor atingido neste turno. Divida o pedido para continuar.",
+          `Limite de ${tokenLimit.toLocaleString("pt-BR")} tokens informados pelo provedor atingido neste turno. Ajuste o limite nas configurações ou divida o pedido.`,
         );
       if (round >= 16)
         throw new Error(

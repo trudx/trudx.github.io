@@ -226,7 +226,35 @@ describe("ciclo do assistente", () => {
       onUsage?.({ input: 99000, output: 1000 });
       return toolResponse();
     };
-    await assert.rejects(runAiTurn(state.options), /100 mil tokens/);
+    await assert.rejects(runAiTurn(state.options), /100.000 tokens/);
     assert.equal(state.requests.length, 1);
+  });
+  it("respeita o limite configurado ou desativado", async () => {
+    for (const limit of [50_000, 0]) {
+      const state = setup();
+      state.options.settings.turnTokenLimit = limit;
+      let requests = 0;
+      state.options.request = async (
+        _settings,
+        _messages,
+        _tools,
+        _instructions,
+        _signal,
+        _fetcher,
+        _onText,
+        onUsage,
+      ) => {
+        requests++;
+        onUsage?.({ input: 50_000, output: 0 });
+        return requests === 1 ? toolResponse() : { role: "assistant", content: "Concluído" };
+      };
+      if (limit) {
+        await assert.rejects(runAiTurn(state.options), /50.000 tokens/);
+        assert.equal(requests, 1);
+      } else {
+        await runAiTurn(state.options);
+        assert.equal(requests, 2);
+      }
+    }
   });
 });

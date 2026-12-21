@@ -14,6 +14,8 @@ export type AiSettings = {
   /** Identificador aleatório da conversa para afinidade de cache do provedor. */
   promptCacheKey?: string;
   webSearch?: boolean;
+  /** Limite de tokens por turno; zero desativa o limite. Preferência deste navegador. */
+  turnTokenLimit?: number;
 };
 
 export type ToolCall = {
