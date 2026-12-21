@@ -159,6 +159,168 @@ export function createInternalMcp({
       };
     }
 
+    if (name === "tasks_upsert_batch") {
+      const args = z
+        .object({
+          tasks: z
+            .array(z.object({ title: z.string().trim().min(1).max(4000) }).strict())
+            .min(1)
+            .max(30),
+          due_date: z.iso.date(),
+          priority: z.enum(["low", "medium", "high"]).default("medium"),
+          client_name: z.string().trim().min(1).max(200).optional(),
+          flag_name: z.string().trim().min(1).max(40).optional(),
+        })
+        .strict()
+        .parse(raw);
+      const normalize = (value: unknown) =>
+        String(value ?? "")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLocaleLowerCase("pt-BR");
+      const code = (value: string) =>
+        value.match(/\b[A-Za-z][A-Za-z0-9]{1,15}-\d+\b/)?.[0].toUpperCase();
+      const identities = args.tasks.map(({ title }) => code(title) ?? normalize(title));
+      if (new Set(identities).size !== identities.length)
+        throw new Error("Há tarefas repetidas no pedido. Nada foi alterado.");
+      const [tasks, clients, flags, columns] = await Promise.all([
+        api.getAll<JsonObject>("tasks", {
+          select: "id,title,due_date",
+          filters: { user_id: userId },
+          order: [{ column: "id", ascending: true }],
+        }),
+        args.client_name
+          ? api.getAll<JsonObject>("clients", {
+              select: "id,name",
+              filters: { user_id: userId },
+              order: [{ column: "id", ascending: true }],
+            })
+          : Promise.resolve([]),
+        args.flag_name
+          ? api.getAll<JsonObject>("task_flags", {
+              select: "id,name",
+              filters: { user_id: userId },
+              order: [{ column: "id", ascending: true }],
+            })
+          : Promise.resolve([]),
+        api.getAll<JsonObject>("task_columns", {
+          select: "id,name,position",
+          filters: { user_id: userId },
+          order: [
+            { column: "position", ascending: true },
+            { column: "id", ascending: true },
+          ],
+        }),
+      ]);
+      const resolve = (rows: JsonObject[], value: string | undefined, label: string) => {
+        if (!value) return undefined;
+        const matches = rows.filter((row) => normalize(row.name) === normalize(value));
+        if (matches.length !== 1)
+          throw new Error(
+            `${label} ${value} ${matches.length ? "é ambíguo" : "não foi encontrado"}. Nada foi alterado.`,
+          );
+        return String(matches[0].id);
+      };
+      const clientId = resolve(clients, args.client_name, "Cliente");
+      const flagId = resolve(flags, args.flag_name, "Etiqueta");
+      const plans = args.tasks.map(({ title }) => {
+        const taskCode = code(title);
+        const matches = tasks.filter((row) =>
+          taskCode
+            ? code(String(row.title ?? "")) === taskCode
+            : normalize(row.title) === normalize(title),
+        );
+        if (matches.length > 1)
+          throw new Error(
+            `Mais de uma tarefa corresponde a ${taskCode ?? title}. Nada foi alterado.`,
+          );
+        return { title, existing: matches[0] };
+      });
+      const firstColumn = columns
+        .slice()
+        .sort((a, b) => Number(a.position) - Number(b.position))[0];
+      if (plans.some((plan) => !plan.existing) && !firstColumn)
+        throw new Error("Não há coluna para criar tarefas. Nada foi alterado.");
+      const results: JsonObject[] = [];
+      try {
+        for (const plan of plans) {
+          await assertSession();
+          if (plan.existing) {
+            const updated = await api.patch<JsonObject>(
+              "tasks",
+              { due_date: args.due_date },
+              { id: String(plan.existing.id), user_id: userId },
+              { select: "id,title,due_date" },
+            );
+            if (!updated.length)
+              throw new Error(`Não foi possível confirmar a atualização de ${plan.title}.`);
+            results.push({
+              title: plan.title,
+              id: updated[0].id,
+              status: "updated",
+              due_date: args.due_date,
+            });
+          } else {
+            const data = parseRecordData("tasks", {
+              title: plan.title,
+              due_date: args.due_date,
+              priority: args.priority,
+              column_id: firstColumn.id,
+              ...(clientId ? { cliente_id: clientId } : {}),
+            });
+            const created = await api.post<JsonObject>(
+              "tasks",
+              { ...data, user_id: userId },
+              { select: "id,title,due_date" },
+            );
+            if (!created.length)
+              throw new Error(`Não foi possível confirmar a criação de ${plan.title}.`);
+            const result: JsonObject = {
+              title: plan.title,
+              id: created[0].id,
+              status: "created",
+              due_date: args.due_date,
+            };
+            results.push(result);
+            if (flagId) {
+              await assertSession();
+              try {
+                const linked = await api.post(
+                  "task_flag_links",
+                  { task_id: created[0].id, flag_id: flagId, user_id: userId },
+                  { select: "task_id" },
+                );
+                if (!linked.length) throw new Error("Etiqueta não confirmada.");
+                result.flag_added = true;
+              } catch {
+                result.flag_added = false;
+                result.warning =
+                  "Tarefa criada, mas não foi possível confirmar a etiqueta. Confira antes de tentar novamente.";
+              }
+            }
+          }
+        }
+      } catch (error) {
+        if (!results.length)
+          throw new Error(
+            `${error instanceof Error ? error.message : "Falha ao processar o lote."} Confira as tarefas antes de repetir, pois uma gravação pode ter ocorrido sem confirmação.`,
+          );
+        return {
+          results,
+          incomplete: true,
+          error: error instanceof Error ? error.message : "Falha durante o lote.",
+          note: "Confira os resultados e o estado atual antes de repetir; as alterações confirmadas foram mantidas.",
+        };
+      } finally {
+        if (results.length) onChanged("tasks");
+      }
+      return {
+        results,
+        incomplete: false,
+        note: "Tarefas já existentes tiveram somente a data alterada; tarefas novas receberam os dados informados.",
+      };
+    }
+
     if (name === "records_list") {
       const args = listSchema.parse(raw);
       assertDateRange(args.date_from, args.date_to);

@@ -11,6 +11,33 @@
       "annotations": { "readOnlyHint": true }
     },
     {
+      "name": "tasks_upsert_batch",
+      "description": "Para cadastrar várias tarefas e mover para uma data as que já existem. Busca cada tarefa pelo código no título (ex. TV-266) ou pelo título completo; se houver múltiplas correspondências, para sem alterar. Tarefas existentes têm SOMENTE a data alterada. Tarefas novas recebem prioridade, cliente e etiqueta informados e entram na primeira coluna. Cliente e etiqueta devem já existir com nome exato; se não existirem ou forem ambíguos, nada é alterado. Informe os títulos completos, data em YYYY-MM-DD e nomes exatamente como o usuário pediu. Retorna resultado individual e possíveis falhas parciais; relate-as sem inventar sucesso.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "properties": { "title": { "type": "string" } },
+              "required": ["title"],
+              "additionalProperties": false
+            }
+          },
+          "due_date": { "type": "string", "description": "YYYY-MM-DD" },
+          "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+          "client_name": { "type": "string" },
+          "flag_name": { "type": "string" }
+        },
+        "required": ["tasks", "due_date"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": false }
+    },
+    {
       "name": "records_list",
       "description": "Lista registros paginados. Recursos: tasks, task_columns, task_flags, clients, eventos, financeiro, gastos_fixos, bancos, financeiro_categorias, financeiro_grupos, financeiro_saldos_referencia. Filtros de igualdade por campos permitidos. Respeite has_more e next_offset: uma página não é o conjunto completo. Valores financeiros de registros estão em reais. Tarefas vêm com flag_ids (IDs de task_flags).",
       "inputSchema": {

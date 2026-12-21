@@ -20,6 +20,7 @@ import motion from "./ai-chat-motion.module.css";
 const ACTION_LABELS: Record<string, string> = {
   resources_describe: "Consultando recursos disponíveis",
   records_list: "Consultando registros",
+  tasks_upsert_batch: "Processando tarefas em lote",
   record_create: "Criando registro",
   record_update: "Atualizando registro",
   financeiro_bulk_update: "Atualizando vários lançamentos",

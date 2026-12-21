@@ -169,6 +169,92 @@ describe("MCP interno", () => {
     assert.equal(db.calls.length, 0);
   });
 
+  it("processa tarefas em lote, preserva campos das existentes e evita duplicatas ao repetir", async () => {
+    const flag = "55555555-5555-4555-8555-555555555555";
+    const client = "66666666-6666-4666-8666-666666666666";
+    const db = database({
+      tasks: [
+        {
+          id: ID,
+          user_id: USER,
+          title: "TV-266 — Consulta anterior",
+          due_date: "2026-12-01",
+          priority: "high",
+          cliente_id: null,
+        },
+        { id: OTHER, user_id: OTHER, title: "TV-270 — outra conta" },
+      ],
+      task_columns: [{ id: COLUMN, user_id: USER, name: "A fazer", position: 0 }],
+      task_flags: [{ id: flag, user_id: USER, name: "televisão" }],
+      clients: [{ id: client, user_id: USER, name: "enterscience" }],
+    });
+    const args = {
+      tasks: [{ title: "TV-266 — Consulta" }, { title: "TV-270 — Nova consulta" }],
+      due_date: "2026-12-21",
+      priority: "low",
+      client_name: "Enterscience",
+      flag_name: "Televisão",
+    };
+    const result = await db.call("tasks_upsert_batch", args);
+    assert.equal(result.isError, false);
+    assert.deepEqual(
+      (result.value?.results as Row[]).map((item) => item.status),
+      ["updated", "created"],
+    );
+    const existing = db.rows.tasks.find((row) => row.id === ID)!;
+    assert.equal(existing.due_date, "2026-12-21");
+    assert.equal(existing.priority, "high");
+    assert.equal(existing.cliente_id, null);
+    const created = db.rows.tasks.find((row) => row.title === "TV-270 — Nova consulta")!;
+    assert.equal(created.cliente_id, client);
+    assert.equal(created.priority, "low");
+    assert.equal(db.rows.task_flag_links[0].task_id, created.id);
+    await db.call("tasks_upsert_batch", args);
+    assert.equal(db.rows.tasks.filter((row) => row.user_id === USER).length, 2);
+    assert.equal(db.rows.task_flag_links.length, 1);
+  });
+
+  it("relata falha parcial sem perder as tarefas já confirmadas", async () => {
+    const db = database({ task_columns: [{ id: COLUMN, user_id: USER, position: 0 }] });
+    const original = db.api.post;
+    let taskWrites = 0;
+    db.api.post = async (...args) => {
+      if (args[0] === "tasks" && ++taskWrites === 2) throw new Error("Falha na conexão");
+      return original(...args);
+    };
+    const result = await db.call("tasks_upsert_batch", {
+      tasks: [{ title: "TV-266 — A" }, { title: "TV-270 — B" }],
+      due_date: "2026-12-21",
+    });
+    assert.equal(result.isError, false);
+    assert.equal(result.value?.incomplete, true);
+    assert.equal((result.value?.results as Row[]).length, 1);
+    assert.match(String(result.value?.note), /Confira/);
+  });
+
+  it("recusa correspondências ambíguas ou cliente ausente sem gravar tarefas", async () => {
+    const db = database({
+      tasks: [
+        { id: ID, user_id: USER, title: "TV-266 — A" },
+        { id: COLUMN, user_id: USER, title: "TV-266 — B" },
+      ],
+      task_columns: [{ id: COLUMN, user_id: USER, position: 0 }],
+    });
+    const ambiguous = await db.call("tasks_upsert_batch", {
+      tasks: [{ title: "TV-266 — C" }],
+      due_date: "2026-12-21",
+    });
+    assert.equal(ambiguous.isError, true);
+    assert.match(ambiguous.text, /Mais de uma tarefa/);
+    const missing = await db.call("tasks_upsert_batch", {
+      tasks: [{ title: "Nova" }],
+      due_date: "2026-12-21",
+      client_name: "Inexistente",
+    });
+    assert.equal(missing.isError, true);
+    assert.equal(db.calls.filter((call) => ["post", "patch"].includes(call.operation)).length, 0);
+  });
+
   it("consulta apenas registros da conta, pagina e informa quando há mais", async () => {
     const db = database({
       tasks: [

@@ -395,7 +395,7 @@ async function requestAiOnce(
       }
       const detail =
         responseBody === undefined
-          ? "a leitura do corpo foi interrompida"
+          ? `não foi possível concluir o streaming${error instanceof Error && error.message ? `: ${redactDiagnostic(error.message, [settings.token]).slice(0, 300)}` : ""}`
           : responseBody.trim()
             ? "o corpo recebido não contém JSON válido"
             : "o corpo chegou vazio";
